@@ -1,0 +1,52 @@
+name: Build Lumen Android TV APK
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - 'web/**'
+      - '**.md'
+  pull_request:
+    branches: [main, master]
+    paths-ignore:
+      - 'web/**'
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: lumen-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use preinstalled JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build release APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk Lumen.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-APK
+          path: Lumen.apk
+          retention-days: 14

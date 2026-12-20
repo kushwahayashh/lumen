@@ -1,0 +1,184 @@
+package com.lumen.tv.ui.components
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.tv.material3.Text
+import com.lumen.tv.R
+import com.lumen.tv.ui.theme.LumenColors
+import com.lumen.tv.ui.theme.LumenDimens
+import com.lumen.tv.ui.theme.LumenType
+
+enum class NavTab { HOME, LIBRARY, SETTINGS }
+
+@Composable
+fun TopNav(
+    current: NavTab,
+    onSelectTab: (NavTab) -> Unit,
+    modifier: Modifier = Modifier,
+    solid: Boolean = false,
+    firstPillFocusRequester: FocusRequester? = null,
+    onNavFocusChanged: ((Boolean) -> Unit)? = null,
+) {
+    val bgBrush = if (solid) {
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+    } else {
+        Brush.verticalGradient(
+            0f to LumenColors.Background.copy(alpha = 0.78f),
+            0.6f to LumenColors.Background.copy(alpha = 0.34f),
+            1f to Color.Transparent,
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(bgBrush)
+            .padding(horizontal = LumenDimens.SafeX, vertical = LumenDimens.TopNavPadY),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Plain non-focusable Instrument Serif bold wordmark (matches web UI 1:1).
+        Text(
+            text = "Lumen",
+            color = LumenColors.Text,
+            fontFamily = LumenType.InstrumentSerif,
+            fontWeight = FontWeight.Bold,
+            fontSize = LumenType.WordmarkSize,
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NavPill(
+                label = "Home",
+                iconRes = R.drawable.ic_solar_home,
+                active = current == NavTab.HOME,
+                onClick = { onSelectTab(NavTab.HOME) },
+                modifier = if (firstPillFocusRequester != null) {
+                    Modifier.focusRequester(firstPillFocusRequester)
+                } else {
+                    Modifier
+                },
+                onFocusChanged = onNavFocusChanged,
+            )
+            NavPill(
+                label = "Library",
+                iconRes = R.drawable.ic_solar_library,
+                active = current == NavTab.LIBRARY,
+                onClick = { onSelectTab(NavTab.LIBRARY) },
+                onFocusChanged = onNavFocusChanged,
+            )
+            NavPill(
+                label = "Settings",
+                iconRes = R.drawable.ic_solar_settings,
+                active = current == NavTab.SETTINGS,
+                onClick = { onSelectTab(NavTab.SETTINGS) },
+                onFocusChanged = onNavFocusChanged,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavPill(
+    label: String,
+    @DrawableRes iconRes: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+
+    val targetBg = when {
+        focused -> LumenColors.Focus
+        active -> LumenColors.PillActiveBackground
+        else -> LumenColors.PillBackground
+    }
+    val targetFg = if (focused) LumenColors.Background else LumenColors.PillText
+
+    val bg by animateColorAsState(targetBg, tween(180), label = "pillBg")
+    val fg by animateColorAsState(targetFg, tween(180), label = "pillFg")
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(bg)
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusChanged?.invoke(it.isFocused)
+            }
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .focusable()
+            .padding(start = 10.dp, end = 13.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(fg),
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = label,
+                color = fg,
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = LumenType.PillSize,
+            )
+        }
+    }
+}

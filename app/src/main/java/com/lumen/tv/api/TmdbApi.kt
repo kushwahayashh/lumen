@@ -1,0 +1,112 @@
+package com.lumen.tv.api
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlin.math.round
+
+data class Media(
+    val id: Int,
+    val title: String,
+    val posterPath: String?,
+    val backdropPath: String?,
+    val overview: String,
+    val rating: Double,
+    val year: String,
+    val mediaType: String, // "movie" | "tv"
+)
+
+data class RailData(
+    val title: String,
+    val items: List<Media>,
+)
+
+@Serializable
+private data class TmdbListResponse(
+    val results: List<TmdbItem> = emptyList(),
+)
+
+@Serializable
+private data class TmdbItem(
+    val id: Int,
+    val title: String? = null,
+    val name: String? = null,
+    @SerialName("poster_path") val posterPath: String? = null,
+    @SerialName("backdrop_path") val backdropPath: String? = null,
+    val overview: String = "",
+    @SerialName("vote_average") val voteAverage: Double = 0.0,
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("first_air_date") val firstAirDate: String? = null,
+    @SerialName("media_type") val mediaType: String? = null,
+)
+
+object TmdbApi {
+    private const val API_KEY = "YOUR_TMDB_API_KEY"
+    private const val BASE = "https://api.themoviedb.org/3"
+    private const val PROXY = "https://your-worker.workers.dev/?destination="
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun posterUrl(path: String?): String? =
+        path?.let { "https://image.tmdb.org/t/p/w342$it" }
+
+    fun backdropUrl(path: String?): String? =
+        path?.let { "https://image.tmdb.org/t/p/original$it" }
+
+    private fun normalize(item: TmdbItem, fallbackType: String): Media {
+        val date = item.releaseDate ?: item.firstAirDate ?: ""
+        val type = when (item.mediaType) {
+            "tv", "movie" -> item.mediaType
+            else -> fallbackType
+        }
+        return Media(
+            id = item.id,
+            title = item.title ?: item.name ?: "Untitled",
+            posterPath = item.posterPath,
+            backdropPath = item.backdropPath,
+            overview = item.overview,
+            rating = round(item.voteAverage * 10.0) / 10.0,
+            year = if (date.length >= 4) date.substring(0, 4) else "",
+            mediaType = type,
+        )
+    }
+
+    private suspend fun get(path: String): List<TmdbItem> = withContext(Dispatchers.IO) {
+        val sep = if (path.contains("?")) "&" else "?"
+        val targetUrl = "$BASE$path${sep}api_key=$API_KEY"
+        val encoded = URLEncoder.encode(targetUrl, "UTF-8")
+        val req = Request.Builder().url("$PROXY$encoded").build()
+        client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) error("TMDB ${res.code} on $path")
+            val body = res.body?.string() ?: "{}"
+            json.decodeFromString<TmdbListResponse>(body).results
+        }
+    }
+
+    suspend fun fetchHomeRails(): List<RailData> = coroutineScope {
+        val trending = async { get("/trending/all/week") }
+        val popularMovies = async { get("/movie/popular") }
+        val topRated = async { get("/movie/top_rated") }
+        val upcoming = async { get("/movie/upcoming") }
+
+        listOf(
+            RailData("Trending This Week", trending.await().map { normalize(it, "movie") }),
+            RailData("Popular Movies", popularMovies.await().map { normalize(it, "movie") }),
+            RailData("Top Rated", topRated.await().map { normalize(it, "movie") }),
+            RailData("Coming Soon", upcoming.await().map { normalize(it, "movie") }),
+        )
+    }
+}
