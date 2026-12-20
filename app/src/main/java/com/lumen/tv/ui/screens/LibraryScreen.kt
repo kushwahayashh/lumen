@@ -223,28 +223,6 @@ fun LibraryScreen(
                 }
             }
         }
-
-        if (progress > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 11.dp, end = 11.dp, bottom = 5.dp)
-                    .height(2.5.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (focused) Color.Black.copy(alpha = 0.12f)
-                        else Color.White.copy(alpha = 0.08f),
-                    ),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progress.coerceIn(0.02f, 1f))
-                        .clip(CircleShape)
-                        .background(if (focused) LumenColors.Background else LumenColors.Text),
-                )
-            }
-        }
     }
 }
 
