@@ -1,0 +1,17 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Web prototype
+web/node_modules/
+web/dist/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
