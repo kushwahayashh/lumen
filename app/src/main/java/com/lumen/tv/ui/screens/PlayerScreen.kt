@@ -60,8 +60,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -216,8 +220,10 @@ fun PlayerScreen(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val rootFocusRequester = remember { FocusRequester() }
+    var retriedAfterError by remember(file.path) { mutableStateOf(false) }
 
     val okHttpClient = remember {
         OkHttpClient.Builder()
@@ -396,7 +402,20 @@ fun PlayerScreen(
         runCatching { rootFocusRequester.requestFocus() }
     }
 
-    // Listen to ExoPlayer state and track updates; persist progress on exit.
+    // Pause playback & flush progress when the app goes to background (TV Home button).
+    DisposableEffect(lifecycleOwner, exoPlayer, file.path) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                exoPlayer.pause()
+                val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+                WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Listen to ExoPlayer state, track updates, and auto-retry once on stale tunnel error.
     DisposableEffect(exoPlayer, file.path) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -409,6 +428,26 @@ fun PlayerScreen(
             override fun onTracksChanged(tracks: Tracks) {
                 subtitleTracks = extractTrackOptions(tracks, C.TRACK_TYPE_TEXT, includeOff = true)
                 audioTracks = extractTrackOptions(tracks, C.TRACK_TYPE_AUDIO, includeOff = false)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (!retriedAfterError) {
+                    retriedAfterError = true
+                    val resumeAt = exoPlayer.currentPosition.coerceAtLeast(currentPosMs)
+                    isBuffering = true
+                    showToast("Reconnecting…")
+                    scope.launch {
+                        LibraryApi.invalidateTunnelCache()
+                        val freshUrl = LibraryApi.resolveStreamUrl(file.path, forceRefresh = true)
+                        exoPlayer.setMediaItem(MediaItem.fromUri(freshUrl))
+                        if (resumeAt > 0L) exoPlayer.seekTo(resumeAt)
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    }
+                } else {
+                    isBuffering = false
+                    showToast("Playback error")
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -528,11 +567,13 @@ fun PlayerScreen(
                 // Controls hidden: TV-native remote logic.
                 if (!osdVisible) {
                     return@onPreviewKeyEvent when (keyCode) {
-                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                        AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
                             seekStep(-1, isRepeat, keepOsdOpen = false)
                             true
                         }
-                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+                        AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                             seekStep(1, isRepeat, keepOsdOpen = false)
                             true
                         }
@@ -542,6 +583,22 @@ fun PlayerScreen(
                             if (!isRepeat) {
                                 focused = PlayerFocus.SEEK
                                 togglePlayPause()
+                            }
+                            true
+                        }
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> {
+                            if (!isRepeat && !exoPlayer.isPlaying) {
+                                exoPlayer.play()
+                                showToast("Play")
+                                revealOsd()
+                            }
+                            true
+                        }
+                        AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            if (!isRepeat && exoPlayer.isPlaying) {
+                                exoPlayer.pause()
+                                showToast("Paused")
+                                revealOsd()
                             }
                             true
                         }
@@ -606,6 +663,30 @@ fun PlayerScreen(
                     }
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (!isRepeat) togglePlayPause()
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        if (!isRepeat && !exoPlayer.isPlaying) {
+                            exoPlayer.play()
+                            showToast("Play")
+                            revealOsd()
+                        }
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        if (!isRepeat && exoPlayer.isPlaying) {
+                            exoPlayer.pause()
+                            showToast("Paused")
+                            revealOsd()
+                        }
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        seekStep(-1, isRepeat, keepOsdOpen = true)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        seekStep(1, isRepeat, keepOsdOpen = true)
                         true
                     }
                     else -> false

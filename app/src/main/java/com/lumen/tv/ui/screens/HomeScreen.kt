@@ -8,13 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -25,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.lumen.tv.api.Media
 import com.lumen.tv.api.RailData
-import com.lumen.tv.api.TmdbApi
 import com.lumen.tv.ui.components.Hero
 import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.components.NavTab
@@ -42,30 +40,15 @@ private const val HERO_ROTATE_MS = 10_000L
 @Composable
 fun HomeScreen(
     visible: Boolean,
+    rails: List<RailData>,
+    featured: List<Media>,
+    status: String,
+    listState: LazyListState,
     onSelectMedia: (Media) -> Unit,
     onSelectTab: (NavTab) -> Unit,
 ) {
-    var rails by remember { mutableStateOf<List<RailData>>(emptyList()) }
-    var featured by remember { mutableStateOf<List<Media>>(emptyList()) }
     var heroIndex by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf("loading") }
-
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        try {
-            val data = TmdbApi.fetchHomeRails()
-            rails = data
-            featured = data.firstOrNull()?.items
-                ?.filter { !it.backdropPath.isNullOrBlank() }
-                ?.take(10)
-                ?: emptyList()
-            status = "ready"
-        } catch (e: Exception) {
-            status = "error"
-        }
-    }
 
     // Auto-rotate Hero every 10s while Home is visible.
     LaunchedEffect(visible, featured, heroIndex) {

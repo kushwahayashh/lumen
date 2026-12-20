@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +19,8 @@ import androidx.compose.ui.Modifier
 import com.lumen.tv.api.LibraryApi
 import com.lumen.tv.api.LibraryItem
 import com.lumen.tv.api.Media
+import com.lumen.tv.api.RailData
+import com.lumen.tv.api.TmdbApi
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.TopNav
 import com.lumen.tv.ui.screens.DetailsScreen
@@ -45,6 +49,26 @@ private fun LumenApp() {
     var playingFile by remember { mutableStateOf<LibraryItem?>(null) }
     var progressRefreshKey by remember { mutableIntStateOf(0) }
 
+    // Cache TMDB Home data + scroll position across Details/Library round-trips.
+    var homeRails by remember { mutableStateOf<List<RailData>>(emptyList()) }
+    var homeFeatured by remember { mutableStateOf<List<Media>>(emptyList()) }
+    var homeStatus by remember { mutableStateOf("loading") }
+    val homeListState = rememberLazyListState()
+
+    LaunchedEffect(Unit) {
+        try {
+            val data = TmdbApi.fetchHomeRails()
+            homeRails = data
+            homeFeatured = data.firstOrNull()?.items
+                ?.filter { !it.backdropPath.isNullOrBlank() }
+                ?.take(10)
+                ?: emptyList()
+            homeStatus = "ready"
+        } catch (_: Exception) {
+            homeStatus = "error"
+        }
+    }
+
     val handleTabSelect: (NavTab) -> Unit = { tab ->
         selectedMedia = null
         playingFile = null
@@ -58,7 +82,10 @@ private fun LumenApp() {
         enabled = playingFile != null || selectedMedia != null || activeTab != NavTab.HOME,
     ) {
         when {
-            playingFile != null -> playingFile = null
+            playingFile != null -> {
+                playingFile = null
+                progressRefreshKey += 1
+            }
             selectedMedia != null -> selectedMedia = null
             activeTab == NavTab.LIBRARY && libraryPath != "/" -> {
                 libraryPath = LibraryApi.parentOf(libraryPath)
@@ -92,6 +119,10 @@ private fun LumenApp() {
             activeTab == NavTab.HOME -> {
                 HomeScreen(
                     visible = true,
+                    rails = homeRails,
+                    featured = homeFeatured,
+                    status = homeStatus,
+                    listState = homeListState,
                     onSelectMedia = { selectedMedia = it },
                     onSelectTab = handleTabSelect,
                 )

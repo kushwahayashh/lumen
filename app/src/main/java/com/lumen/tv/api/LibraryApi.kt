@@ -47,8 +47,18 @@ object LibraryApi {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    private const val TUNNEL_TTL_MS = 5 * 60 * 1000L
+
     @Volatile
     private var cachedTunnelBase: String? = null
+
+    @Volatile
+    private var cachedTunnelAtMs: Long = 0L
+
+    fun invalidateTunnelCache() {
+        cachedTunnelBase = null
+        cachedTunnelAtMs = 0L
+    }
 
     suspend fun fetchLibrary(
         path: String,
@@ -66,14 +76,22 @@ object LibraryApi {
     }
 
     /**
-     * Resolve the direct low-latency Modal fast tunnel URL for streaming
-     * (used by Media3 in Phase 3), falling back to the stable Modal URL.
+     * Resolve the direct low-latency Modal fast tunnel URL for streaming,
+     * refreshing automatically after TTL or when `forceRefresh` is set.
      */
     suspend fun resolveStreamUrl(
         filePath: String,
         baseUrl: String = DEFAULT_BASE,
+        forceRefresh: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
-        val base = cachedTunnelBase ?: runCatching {
+        val now = System.currentTimeMillis()
+        val validCache = if (!forceRefresh && now - cachedTunnelAtMs < TUNNEL_TTL_MS) {
+            cachedTunnelBase
+        } else {
+            null
+        }
+
+        val base = validCache ?: runCatching {
             val req = Request.Builder().url("${baseUrl.trimEnd('/')}/start").build()
             client.newCall(req).execute().use { res ->
                 if (res.isSuccessful) {
@@ -81,6 +99,7 @@ object LibraryApi {
                     val url = json.decodeFromString<DiscoveryResponse>(body).url.trimEnd('/')
                     if (url.isNotEmpty()) {
                         cachedTunnelBase = url
+                        cachedTunnelAtMs = System.currentTimeMillis()
                         url
                     } else null
                 } else null
