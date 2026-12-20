@@ -50,3 +50,15 @@ jobs:
           name: Lumen-APK
           path: Lumen.apk
           retention-days: 14
+
+      - name: Publish to GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Lumen Latest Build
+          body: |
+            Automated Lumen Android TV build.
+            Commit: ${{ github.sha }}
+          files: Lumen.apk
+          make_latest: true

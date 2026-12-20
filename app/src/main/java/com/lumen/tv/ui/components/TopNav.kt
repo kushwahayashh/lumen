@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,9 @@ import com.lumen.tv.R
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
+import com.lumen.tv.update.AppUpdater
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class NavTab { HOME, LIBRARY, SETTINGS }
 
@@ -106,8 +111,45 @@ fun TopNav(
                 onClick = { onSelectTab(NavTab.SETTINGS) },
                 onFocusChanged = onNavFocusChanged,
             )
+            UpdateNavPill(onFocusChanged = onNavFocusChanged)
         }
     }
+}
+
+@Composable
+private fun UpdateNavPill(
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var label by remember { mutableStateOf("Update") }
+    var busy by remember { mutableStateOf(false) }
+
+    NavPill(
+        label = label,
+        iconRes = R.drawable.ic_solar_update,
+        active = false,
+        onClick = {
+            if (busy) return@NavPill
+            busy = true
+            label = "Updating…"
+            scope.launch {
+                try {
+                    AppUpdater.downloadAndInstall(context) { pct ->
+                        if (pct != null) label = "$pct%"
+                    }
+                    label = "Update"
+                } catch (_: Exception) {
+                    label = "Failed"
+                    delay(2000)
+                    label = "Update"
+                } finally {
+                    busy = false
+                }
+            }
+        },
+        onFocusChanged = onFocusChanged,
+    )
 }
 
 @Composable
