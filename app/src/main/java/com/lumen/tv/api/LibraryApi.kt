@@ -1,0 +1,106 @@
+package com.lumen.tv.api
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class LibraryItem(
+    val type: String, // "folder" | "file"
+    val name: String,
+    val path: String,
+    val size: Long? = null,
+    val sizeFormatted: String? = null,
+    val duration: Int? = null,
+    val durationFormatted: String? = null,
+    val resolution: String? = null,
+    val itemCount: Int? = null,
+    val mtime: Double = 0.0,
+) {
+    val isFolder: Boolean get() = type == "folder"
+}
+
+@Serializable
+data class LibraryListing(
+    val path: String = "/",
+    val parentPath: String? = null,
+    val items: List<LibraryItem> = emptyList(),
+)
+
+@Serializable
+private data class DiscoveryResponse(
+    val url: String = "",
+)
+
+object LibraryApi {
+    const val DEFAULT_BASE = "https://your-modal-app.modal.run"
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Volatile
+    private var cachedTunnelBase: String? = null
+
+    suspend fun fetchLibrary(
+        path: String,
+        baseUrl: String = DEFAULT_BASE,
+    ): LibraryListing = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(path, "UTF-8")
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/list?path=$encoded")
+            .build()
+        client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) error("Library ${res.code} on $path")
+            val body = res.body?.string() ?: "{}"
+            json.decodeFromString<LibraryListing>(body)
+        }
+    }
+
+    /**
+     * Resolve the direct low-latency Modal fast tunnel URL for streaming
+     * (used by Media3 in Phase 3), falling back to the stable Modal URL.
+     */
+    suspend fun resolveStreamUrl(
+        filePath: String,
+        baseUrl: String = DEFAULT_BASE,
+    ): String = withContext(Dispatchers.IO) {
+        val base = cachedTunnelBase ?: runCatching {
+            val req = Request.Builder().url("${baseUrl.trimEnd('/')}/start").build()
+            client.newCall(req).execute().use { res ->
+                if (res.isSuccessful) {
+                    val body = res.body?.string() ?: "{}"
+                    val url = json.decodeFromString<DiscoveryResponse>(body).url.trimEnd('/')
+                    if (url.isNotEmpty()) {
+                        cachedTunnelBase = url
+                        url
+                    } else null
+                } else null
+            }
+        }.getOrNull() ?: baseUrl.trimEnd('/')
+
+        val encoded = URLEncoder.encode(filePath, "UTF-8")
+        "$base/stream?path=$encoded"
+    }
+
+    fun parentOf(path: String): String {
+        val trimmed = path.trimEnd('/')
+        val idx = trimmed.lastIndexOf('/')
+        return if (idx <= 0) "/" else trimmed.substring(0, idx)
+    }
+
+    fun formatDuration(sec: Int): String {
+        val total = sec.coerceAtLeast(0)
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        return if (h > 0) "${h}h ${m}m" else "${m.coerceAtLeast(1)}m"
+    }
+}
