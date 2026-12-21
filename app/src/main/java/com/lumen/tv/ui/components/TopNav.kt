@@ -82,7 +82,7 @@ fun TopNav(
         )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NavPill(
@@ -187,17 +187,17 @@ private fun NavPill(
                 onClick = onClick,
             )
             .focusable()
-            .padding(start = 10.dp, end = 13.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 13.dp, end = 17.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
                 painter = painterResource(iconRes),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(fg),
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = label,

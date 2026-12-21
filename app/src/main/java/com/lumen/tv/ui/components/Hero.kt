@@ -94,8 +94,8 @@ fun Hero(
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .fillMaxWidth(0.48f)
-                            .padding(start = LumenDimens.SafeX, bottom = 78.dp),
+                            .fillMaxWidth(0.52f)
+                            .padding(start = LumenDimens.SafeX, bottom = 36.dp),
                     ) {
                         Text(
                             text = current.title,

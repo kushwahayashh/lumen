@@ -109,8 +109,8 @@ fun DetailsScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .fillMaxWidth(0.50f)
-                .padding(start = LumenDimens.SafeX, bottom = 46.dp),
+                .fillMaxWidth(0.54f)
+                .padding(start = LumenDimens.SafeX, bottom = 52.dp),
         ) {
             Text(
                 text = media.title,
@@ -228,17 +228,17 @@ private fun ActionPill(
                 onClick = onClick,
             )
             .focusable()
-            .padding(start = 11.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 14.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
                 painter = painterResource(iconRes),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(fg),
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = label,

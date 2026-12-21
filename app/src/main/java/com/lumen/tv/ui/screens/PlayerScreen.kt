@@ -510,7 +510,7 @@ fun PlayerScreen(
     )
 
     val trackHeight by animateDpAsState(
-        targetValue = if (focused == PlayerFocus.SEEK && openMenu == null) 6.dp else 3.5.dp,
+        targetValue = if (focused == PlayerFocus.SEEK && openMenu == null) 7.dp else 4.dp,
         animationSpec = tween(durationMillis = 180, easing = EaseTv),
         label = "seekTrackHeight",
     )
@@ -712,7 +712,7 @@ fun PlayerScreen(
                     .align(Alignment.Center)
                     .alpha(loaderAlpha),
             ) {
-                LumenSpinner(size = 32.dp, strokeWidth = 2.8.dp)
+                LumenSpinner(size = 40.dp, strokeWidth = 3.2.dp)
             }
         }
 
@@ -721,18 +721,18 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 80.dp)
+                    .padding(bottom = 96.dp)
                     .alpha(toastAlpha)
                     .clip(CircleShape)
                     .background(Color(0xCC18181A))
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                    .padding(horizontal = 20.dp, vertical = 9.dp),
             ) {
                 Text(
                     text = toastLabel,
                     color = LumenColors.Text,
                     fontFamily = LumenType.SfProRounded,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 14.sp,
                 )
             }
         }
@@ -764,7 +764,7 @@ fun PlayerScreen(
                     color = LumenColors.Text,
                     fontFamily = LumenType.SfProRounded,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -826,7 +826,7 @@ fun PlayerScreen(
                                 color = LumenColors.Text.copy(alpha = 0.85f),
                                 fontFamily = LumenType.SfProRounded,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
+                                fontSize = 13.sp,
                             )
                             val remaining = (durationMs - currentPosMs).coerceAtLeast(0L)
                             Text(
@@ -834,7 +834,7 @@ fun PlayerScreen(
                                 color = LumenColors.Text.copy(alpha = 0.85f),
                                 fontFamily = LumenType.SfProRounded,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
+                                fontSize = 13.sp,
                             )
                         }
                     }
@@ -878,7 +878,7 @@ private fun PlayerCircleButton(
 
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(46.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -891,7 +891,7 @@ private fun PlayerCircleButton(
             painter = painterResource(iconRes),
             contentDescription = null,
             colorFilter = ColorFilter.tint(fg),
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(27.dp),
         )
     }
 }
@@ -918,19 +918,19 @@ private fun TrackMenuModal(
     ) {
         Column(
             modifier = Modifier
-                .width(365.dp)
-                .heightIn(max = 330.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .width(440.dp)
+                .heightIn(max = 360.dp)
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xDE18181A))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = title,
                 color = LumenColors.Text,
                 fontFamily = LumenType.InstrumentSerif,
                 fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
+                fontSize = 26.sp,
                 modifier = Modifier.padding(start = 4.dp),
             )
 
@@ -940,14 +940,14 @@ private fun TrackMenuModal(
                     color = LumenColors.Muted,
                     fontFamily = LumenType.SfProRounded,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp,
+                    fontSize = 13.5.sp,
                     modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                 )
             } else {
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     itemsIndexed(
                         items = tracks,
@@ -965,14 +965,14 @@ private fun TrackMenuModal(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(rowBg)
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -981,28 +981,28 @@ private fun TrackMenuModal(
                                     color = rowFg,
                                     fontFamily = LumenType.SfProRounded,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
-                                    modifier = Modifier.width(12.dp),
+                                    fontSize = 13.5.sp,
+                                    modifier = Modifier.width(16.dp),
                                 )
                                 Text(
                                     text = track.label,
                                     color = rowFg,
                                     fontFamily = LumenType.SfProRounded,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 13.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
                             if (!track.meta.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = track.meta,
                                     color = metaFg,
                                     fontFamily = LumenType.SfProRounded,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 11.5.sp,
                                     maxLines = 1,
                                 )
                             }

@@ -4,10 +4,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +62,7 @@ import com.lumen.tv.data.WatchProgressStore
 import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.TopNav
+import com.lumen.tv.ui.components.rememberTvPivotSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
@@ -66,6 +70,7 @@ import kotlinx.coroutines.launch
 
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     path: String,
@@ -81,6 +86,7 @@ fun LibraryScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val crumbFocusRequester = remember { FocusRequester() }
+    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.32f, childFraction = 0f)
 
     LaunchedEffect(path) {
         status = "loading"
@@ -98,12 +104,13 @@ fun LibraryScreen(
         }
     }
 
+    CompositionLocalProvider(LocalBringIntoViewSpec provides verticalPivot) {
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(LumenColors.Background),
-        contentPadding = PaddingValues(bottom = 44.dp),
+        contentPadding = PaddingValues(bottom = 52.dp),
     ) {
         item(key = "library-topnav") {
             TopNav(
@@ -198,7 +205,7 @@ fun LibraryScreen(
                                 .padding(
                                     start = LumenDimens.SafeX,
                                     end = LumenDimens.SafeX,
-                                    bottom = 4.dp,
+                                    bottom = 5.dp,
                                 ),
                         ) {
                             val progress = remember(item.path, progressRefreshKey) {
@@ -218,6 +225,7 @@ fun LibraryScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -265,20 +273,20 @@ private fun BreadcrumbBar(
                 onClick = onGoUp,
             )
             .focusable()
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
             painter = painterResource(R.drawable.ic_solar_back_folder),
             contentDescription = null,
             colorFilter = ColorFilter.tint(primaryFg),
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(18.dp),
         )
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             parts.forEachIndexed { idx, label ->
@@ -289,7 +297,7 @@ private fun BreadcrumbBar(
                         color = sepFg,
                         fontFamily = LumenType.SfProRounded,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
+                        fontSize = 14.sp,
                     )
                 }
                 Text(
@@ -297,7 +305,7 @@ private fun BreadcrumbBar(
                     color = if (isLast) primaryFg else mutedFg,
                     fontFamily = LumenType.SfProRounded,
                     fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 11.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -353,9 +361,9 @@ private fun LibraryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Image(
                 painter = painterResource(
@@ -363,7 +371,7 @@ private fun LibraryRow(
                 ),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(primaryFg),
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
             )
 
             Text(
@@ -371,7 +379,7 @@ private fun LibraryRow(
                 color = primaryFg,
                 fontFamily = LumenType.SfProRounded,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp,
+                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -379,7 +387,7 @@ private fun LibraryRow(
 
             if (!item.isFolder && (durationLabel != null || item.sizeFormatted != null)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -387,20 +395,20 @@ private fun LibraryRow(
                         color = metaFg,
                         fontFamily = LumenType.SfProRounded,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
+                        fontSize = 12.5.sp,
                         textAlign = TextAlign.End,
                         maxLines = 1,
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.width(68.dp),
                     )
                     Text(
                         text = item.sizeFormatted ?: "",
                         color = metaFg,
                         fontFamily = LumenType.SfProRounded,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
+                        fontSize = 12.5.sp,
                         textAlign = TextAlign.End,
                         maxLines = 1,
-                        modifier = Modifier.width(60.dp),
+                        modifier = Modifier.width(76.dp),
                     )
                 }
             }
@@ -410,8 +418,8 @@ private fun LibraryRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 11.dp, end = 11.dp, bottom = 5.dp)
-                    .height(2.5.dp)
+                    .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+                    .height(3.dp)
                     .clip(CircleShape)
                     .background(
                         if (focused) Color.Black.copy(alpha = 0.12f)

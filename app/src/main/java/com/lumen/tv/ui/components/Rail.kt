@@ -1,5 +1,7 @@
 package com.lumen.tv.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -18,12 +21,15 @@ import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Rail(
     rail: RailData,
     onSelect: (Media) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rowPivot = rememberTvPivotSpec(parentFraction = 0.06f, childFraction = 0f)
+
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = rail.title,
@@ -31,22 +37,24 @@ fun Rail(
             fontFamily = LumenType.InstrumentSerif,
             fontWeight = FontWeight.Bold,
             fontSize = LumenType.RailTitleSize,
-            modifier = Modifier.padding(start = LumenDimens.SafeX, bottom = 4.dp),
+            modifier = Modifier.padding(start = LumenDimens.SafeX, bottom = 2.dp),
         )
 
-        LazyRow(
-            contentPadding = PaddingValues(
-                horizontal = LumenDimens.SafeX,
-                vertical = 18.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(LumenDimens.RailGap),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(
-                items = rail.items,
-                key = { "${it.mediaType}-${it.id}" },
-            ) { media ->
-                PosterCard(media = media, onSelect = onSelect)
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowPivot) {
+            LazyRow(
+                contentPadding = PaddingValues(
+                    horizontal = LumenDimens.SafeX,
+                    vertical = 20.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(LumenDimens.RailGap),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(
+                    items = rail.items,
+                    key = { "${it.mediaType}-${it.id}" },
+                ) { media ->
+                    PosterCard(media = media, onSelect = onSelect)
+                }
             }
         }
     }

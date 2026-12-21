@@ -12,8 +12,8 @@ import androidx.tv.material3.darkColorScheme
 import com.lumen.tv.R
 
 /**
- * Exact 1:1 visual tokens ported from `/home/eren/lumen/web/src/styles.css`,
- * calibrated for 140% browser zoom on a 1080p TV (`960dp × 540dp` → `0.70` CSS-px ratio).
+ * Visual tokens tuned for comfortable 10-foot viewing on 1080p Android TV
+ * (`960dp × 540dp`).
  */
 object LumenColors {
     val Background = Color(0xFF090909)
@@ -28,15 +28,14 @@ object LumenColors {
 }
 
 object LumenDimens {
-    val SafeX = 34.dp           // 48px * 0.70
-    val TopNavPadY = 16.dp      // 22px * 0.70
-    val CardRadius = 8.dp       // 10px * 0.70
-    val PosterWidth = 110.dp    // 158px * 0.70
-    val PosterHeight = 166.dp   // 237px * 0.70
-    val RailGap = 11.dp         // 16px * 0.70
-    val RailSpacing = 24.dp     // 34px * 0.70
-    val HeroHeight = 490.dp     // ~91% of 540dp viewport
-    val HeroOverlap = 56.dp     // 80px * 0.70
+    val SafeX = 42.dp
+    val TopNavPadY = 20.dp
+    val CardRadius = 10.dp
+    val PosterWidth = 136.dp
+    val PosterHeight = 204.dp
+    val RailGap = 14.dp
+    val RailSpacing = 18.dp
+    val HeroHeight = 420.dp
 }
 
 object LumenType {
@@ -52,14 +51,14 @@ object LumenType {
         Font(R.font.instrument_serif_regular, FontWeight.Bold),
     )
 
-    val WordmarkSize = 23.sp      // 2rem (32px) * 0.70
-    val HeroTitleSize = 40.sp     // 3.6rem (57.6px) * 0.70
-    val HeroTitleLine = 42.sp
-    val RailTitleSize = 22.sp     // 1.9rem (30.4px) * 0.70
-    val FactsSize = 11.5.sp       // 1rem (16px) * 0.70
-    val OverviewSize = 11.5.sp    // 1.02rem * 0.70
-    val OverviewLine = 17.sp
-    val PillSize = 11.sp          // 0.92rem * 0.70
+    val WordmarkSize = 30.sp
+    val HeroTitleSize = 50.sp
+    val HeroTitleLine = 52.sp
+    val RailTitleSize = 28.sp
+    val FactsSize = 14.5.sp
+    val OverviewSize = 14.sp
+    val OverviewLine = 21.sp
+    val PillSize = 13.5.sp
 }
 
 private val LumenColorScheme = darkColorScheme(

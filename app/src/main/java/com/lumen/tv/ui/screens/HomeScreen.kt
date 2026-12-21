@@ -1,16 +1,18 @@
 package com.lumen.tv.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,6 +31,7 @@ import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.Rail
 import com.lumen.tv.ui.components.TopNav
+import com.lumen.tv.ui.components.rememberTvPivotSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
@@ -37,6 +40,7 @@ import kotlinx.coroutines.launch
 
 private const val HERO_ROTATE_MS = 10_000L
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     visible: Boolean,
@@ -49,6 +53,7 @@ fun HomeScreen(
 ) {
     var heroIndex by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.24f, childFraction = 0f)
 
     // Auto-rotate Hero every 10s while Home is visible.
     LaunchedEffect(visible, featured, heroIndex) {
@@ -64,7 +69,7 @@ fun HomeScreen(
                 .background(LumenColors.Background),
             contentAlignment = Alignment.Center,
         ) {
-            LumenSpinner(size = 32.dp)
+            LumenSpinner(size = 38.dp)
         }
         return
     }
@@ -86,39 +91,40 @@ fun HomeScreen(
         return
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LumenColors.Background),
-        contentPadding = PaddingValues(bottom = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(LumenDimens.RailSpacing),
-    ) {
-        item(key = "hero-header") {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Hero(media = featured.getOrNull(heroIndex))
-                // Unpinned TopNav scrolls away naturally with the Hero.
-                TopNav(
-                    current = NavTab.HOME,
-                    onSelectTab = onSelectTab,
-                    onNavFocusChanged = { focused ->
-                        if (focused) {
-                            scope.launch { listState.animateScrollToItem(0) }
-                        }
-                    },
+    CompositionLocalProvider(LocalBringIntoViewSpec provides verticalPivot) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(LumenColors.Background),
+            contentPadding = PaddingValues(bottom = 64.dp),
+            verticalArrangement = Arrangement.spacedBy(LumenDimens.RailSpacing),
+        ) {
+            item(key = "hero-header") {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Hero(media = featured.getOrNull(heroIndex))
+                    // Unpinned TopNav scrolls away naturally with the Hero.
+                    TopNav(
+                        current = NavTab.HOME,
+                        onSelectTab = onSelectTab,
+                        onNavFocusChanged = { focused ->
+                            if (focused) {
+                                scope.launch { listState.animateScrollToItem(0) }
+                            }
+                        },
+                    )
+                }
+            }
+
+            items(
+                items = rails,
+                key = { it.title },
+            ) { rail ->
+                Rail(
+                    rail = rail,
+                    onSelect = onSelectMedia,
                 )
             }
-        }
-
-        items(
-            items = rails,
-            key = { it.title },
-        ) { rail ->
-            Rail(
-                rail = rail,
-                onSelect = onSelectMedia,
-                modifier = Modifier.offset(y = -LumenDimens.HeroOverlap),
-            )
         }
     }
 }
