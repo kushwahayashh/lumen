@@ -50,6 +50,38 @@ const AUDIO_TRACKS: TrackOption[] = [
   { id: 'en-comm', label: 'Director Commentary', meta: 'AAC 2.0' },
 ]
 
+const MOCK_CAPTIONS: Record<string, string[][]> = {
+  en: [
+    ['Every signal leaves a trace if you know where to listen.'],
+    ['We thought the line had gone dead years ago,', 'but something just answered back.'],
+    ['Stay on this frequency until the storm passes.'],
+    ['Wait — do you hear that?'],
+  ],
+  'en-sdh': [
+    ['[low wind howling]'],
+    ['[radio static crackles]', 'We thought the line had gone dead years ago.'],
+    ['[distant thunder rumbles]', 'Stay on this frequency until the storm passes.'],
+    ['[chime rings softly]', 'Wait — do you hear that?'],
+  ],
+  'en-forced': [['[on screen] SECTOR 04 — SIGNAL LOCKED']],
+  hi: [
+    ['अगर आप सुनना जानते हैं, तो हर सिग्नल एक निशान छोड़ता है।'],
+    ['हमें लगा था कि यह लाइन सालों पहले बंद हो गई थी,'],
+    ['तूफ़ान गुज़रने तक इसी फ़्रीक्वेंसी पर बने रहें।'],
+  ],
+  es: [
+    ['Cada señal deja un rastro si sabes dónde escuchar.'],
+    ['Pensábamos que la línea había muerto hace años,'],
+    ['Mantente en esta frecuencia hasta que pase la tormenta.'],
+  ],
+}
+
+function getMockCaption(subId: string, timeSec: number): string[] | null {
+  if (subId === 'off') return null
+  const cues = MOCK_CAPTIONS[subId] ?? MOCK_CAPTIONS.en
+  return cues[Math.floor(Math.max(0, timeSec) / 4) % cues.length]
+}
+
 function formatTime(sec: number): string {
   const total = Math.max(0, Math.floor(sec))
   const h = Math.floor(total / 3600)
@@ -489,6 +521,7 @@ export function VideoPlayer({
 
   const pct = duration > 0 ? (currentTime / duration) * 100 : 0
   const remaining = Math.max(0, duration - currentTime)
+  const captionLines = getMockCaption(activeSubId, currentTime)
 
   return (
     <div
@@ -506,6 +539,16 @@ export function VideoPlayer({
           className="player__bg-img"
         />
       </div>
+
+      {captionLines && (
+        <div className="player__caption" aria-live="off">
+          {captionLines.map((line, i) => (
+            <div key={i} className="player__caption-line">
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div
         className={`player__loader${isBuffering ? ' is-visible' : ''}`}

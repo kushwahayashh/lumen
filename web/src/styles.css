@@ -36,6 +36,18 @@ body {
   overflow: hidden; /* TV: no scrollbars; focus engine drives scrolling */
 }
 
+/* TV mode: disable mouse interaction (hover, click, selection) */
+html,
+body,
+#root,
+#root * {
+  user-select: none;
+}
+#root,
+#root * {
+  pointer-events: none !important;
+}
+
 .screen-msg {
   display: grid;
   place-items: center;
@@ -178,6 +190,12 @@ body {
   width: 18px;
   height: 18px;
   display: block;
+}
+.topnav__pill--icon-only {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
 }
 .topnav__pill--active {
   background: #303034;
@@ -504,17 +522,21 @@ body {
   cursor: pointer;
   transition: background 0.22s var(--ease-tv), color 0.22s var(--ease-tv), transform 0.22s var(--ease-tv);
 }
-/* Focused like a focused list row — whole bar highlights. */
+/* Focused like a focused list row — subtle elevated highlight. */
 .library__crumbbar--focused {
-  background: var(--focus);
-  color: var(--bg);
+  background: #404040;
+  color: #ffffff;
   transform: scale(1.01);
 }
-.library__crumbbar--focused .library__crumb,
+.library__crumbbar--focused .library__crumb {
+  color: rgba(255, 255, 255, 0.65);
+}
 .library__crumbbar--focused .library__crumb--current,
-.library__crumbbar--focused .library__crumb-sep,
 .library__crumbbar--focused .library__crumb-icon {
-  color: var(--bg);
+  color: #ffffff;
+}
+.library__crumbbar--focused .library__crumb-sep {
+  color: rgba(255, 255, 255, 0.35);
 }
 .library__crumb-icon {
   flex: 0 0 auto;
@@ -588,8 +610,8 @@ body {
   padding: 9px 14px;
 }
 .lib-row--focused {
-  background: var(--focus);
-  color: var(--bg);
+  background: #404040;
+  color: #ffffff;
   transform: scale(1.01);
 }
 /* Watch-progress bar, pinned flush at the row bottom (see Flutter _progressBar). */
@@ -601,14 +623,14 @@ body {
   background: rgba(255, 255, 255, 0.08);
 }
 .lib-row--focused .lib-row__progress {
-  background: rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.16);
 }
 .lib-row__progress-fill {
   height: 100%;
   background: var(--text, #f4f4f5);
 }
 .lib-row--focused .lib-row__progress-fill {
-  background: var(--bg, #090909);
+  background: #ffffff;
 }
 .lib-row__icon {
   flex: 0 0 auto;
@@ -619,7 +641,7 @@ body {
   color: var(--text);
 }
 .lib-row--focused .lib-row__icon {
-  color: var(--bg);
+  color: #ffffff;
 }
 .lib-row__icon svg {
   width: 19px;
@@ -654,7 +676,97 @@ body {
   width: 82px;
 }
 .lib-row--focused .lib-row__size {
-  color: rgba(0, 0, 0, 0.62);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* ---------- Settings ---------- */
+.settings {
+  position: relative;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 96px 48px 64px;
+  scroll-padding-top: 150px;
+  scrollbar-width: none;
+  animation: screenEnter 0.24s var(--ease-tv) both;
+}
+.settings::-webkit-scrollbar {
+  display: none;
+}
+.settings__list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.22s var(--ease-tv), color 0.22s var(--ease-tv), transform 0.22s var(--ease-tv);
+}
+.settings-row--focused {
+  background: #404040;
+  color: #ffffff;
+  transform: scale(1.01);
+}
+.settings-row__content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+}
+.settings-row__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.settings-row__title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.settings-row__desc {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.25;
+}
+.settings-row--focused .settings-row__desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+.settings-row__status {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.settings-row--focused .settings-row__status {
+  color: #ffffff;
+}
+.settings-row__progress {
+  height: 3px;
+  margin: 0 14px 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+.settings-row--focused .settings-row__progress {
+  background: rgba(255, 255, 255, 0.16);
+}
+.settings-row__progress-fill {
+  height: 100%;
+  background: var(--text);
+  transition: width 0.24s var(--ease-tv);
+}
+.settings-row--focused .settings-row__progress-fill {
+  background: #ffffff;
 }
 
 /* ---------- Video Player (UI prototype) ---------- */
@@ -688,6 +800,30 @@ body {
   object-fit: cover;
   display: block;
 }
+.player__caption {
+  position: absolute;
+  left: 50%;
+  bottom: 8vh;
+  transform: translateX(-50%);
+  max-width: 82%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
+}
+.player__caption-line {
+  display: inline;
+  padding: 0.08em 0.3em;
+  background: #000000;
+  color: #ffffff;
+  font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-weight: 400;
+  font-size: 3.2vh;
+  line-height: 1.28;
+}
 .player__loader {
   position: absolute;
   top: 50%;
@@ -708,9 +844,9 @@ body {
 }
 .player__flash {
   position: absolute;
-  bottom: 112px;
+  bottom: 20vh;
   left: 50%;
-  transform: translateX(-50%) translateY(6px);
+  transform: translateX(-50%) scale(0.92);
   padding: 9px 20px;
   border-radius: 999px;
   background: #18181a;
@@ -725,7 +861,7 @@ body {
 }
 .player__flash.is-visible {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
+  transform: translateX(-50%) scale(1);
 }
 .player__osd {
   position: absolute;

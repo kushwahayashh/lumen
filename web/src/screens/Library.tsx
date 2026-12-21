@@ -20,12 +20,14 @@ type Status = 'loading' | 'ready' | 'error'
  */
 export function Library({
   path,
+  hideProgress = false,
   onGoHome,
   onOpenFolder,
   onOpenSettings,
   onPlayFile,
 }: {
   path: string
+  hideProgress?: boolean
   onGoHome: () => void
   onOpenFolder: (folderPath: string) => void
   onOpenSettings: () => void
@@ -82,6 +84,7 @@ export function Library({
             <Row
               key={item.path}
               item={item}
+              hideProgress={hideProgress}
               onOpenFolder={onOpenFolder}
               onPlayFile={onPlayFile}
             />
@@ -186,15 +189,17 @@ function formatDuration(sec: number): string {
 
 function Row({
   item,
+  hideProgress,
   onOpenFolder,
   onPlayFile,
 }: {
   item: LibraryItem
+  hideProgress: boolean
   onOpenFolder: (folderPath: string) => void
   onPlayFile: (file: LibraryFile) => void
 }) {
   const isFolder = item.type === 'folder'
-  const progress = mockProgress(item)
+  const progress = hideProgress ? 0 : mockProgress(item)
   const durationLabel = !isFolder
     ? item.durationFormatted ||
       (item.duration ? formatDuration(item.duration) : null)

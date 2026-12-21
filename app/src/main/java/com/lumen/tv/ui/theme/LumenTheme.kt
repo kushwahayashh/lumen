@@ -23,6 +23,7 @@ object LumenColors {
     val TextOverview = Color(0xFFD7DEE5)
     val Muted = Color(0xFF8B8B8B)
     val Focus = Color(0xFFFFFFFF)
+    val RowFocus = Color(0xFF404040)
     val PillBackground = Color(0xFF18181A)
     val PillActiveBackground = Color(0xFF303034)
     val PillText = Color(0xFFF5F5F7)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Icon } from '@iconify/react'
 import { useFocusable } from '../focus/FocusEngine'
 
@@ -7,12 +7,20 @@ export type NavTarget = 'home' | 'library' | 'settings'
 type NavButtonProps = {
   label: string
   icon: string
+  iconOnly?: boolean
   active?: boolean
   autoFocus?: boolean
   onSelect: () => void
 }
 
-function NavButton({ label, icon, active, autoFocus, onSelect }: NavButtonProps) {
+function NavButton({
+  label,
+  icon,
+  iconOnly = false,
+  active,
+  autoFocus,
+  onSelect,
+}: NavButtonProps) {
   const { ref, focused, focusSelf } = useFocusable<HTMLButtonElement>({
     isHeader: true,
     isCurrent: active,
@@ -27,15 +35,16 @@ function NavButton({ label, icon, active, autoFocus, onSelect }: NavButtonProps)
     <button
       ref={ref}
       type="button"
+      aria-label={label}
       onClick={onSelect}
-      className={`topnav__pill${active ? ' topnav__pill--active' : ''}${
-        focused ? ' topnav__pill--focused' : ''
-      }`}
+      className={`topnav__pill${iconOnly ? ' topnav__pill--icon-only' : ''}${
+        active ? ' topnav__pill--active' : ''
+      }${focused ? ' topnav__pill--focused' : ''}`}
     >
       <span className="topnav__pill-icon">
         <Icon icon={icon} width={18} height={18} />
       </span>
-      <span>{label}</span>
+      {!iconOnly && <span>{label}</span>}
     </button>
   )
 }
@@ -55,26 +64,6 @@ export function TopNav({
   solid?: boolean
   autoFocusActive?: boolean
 }) {
-  const [updateLabel, setUpdateLabel] = useState('Update')
-  const [updating, setUpdating] = useState(false)
-
-  const handleMockUpdate = () => {
-    if (updating) return
-    setUpdating(true)
-    setUpdateLabel('Updating…')
-    let pct = 0
-    const id = setInterval(() => {
-      pct += 25
-      if (pct <= 100) {
-        setUpdateLabel(`${pct}%`)
-      } else {
-        clearInterval(id)
-        setUpdateLabel('Update')
-        setUpdating(false)
-      }
-    }, 350)
-  }
-
   return (
     <header className={`topnav${solid ? ' topnav--solid' : ''}`}>
       <span className="topnav__brand" onClick={onGoHome}>
@@ -99,15 +88,10 @@ export function TopNav({
         <NavButton
           label="Settings"
           icon="solar:settings-minimalistic-bold"
+          iconOnly
           active={current === 'settings'}
           autoFocus={autoFocusActive && current === 'settings'}
           onSelect={() => onOpenSettings?.()}
-        />
-        <NavButton
-          label={updateLabel}
-          icon="solar:map-arrow-down-bold"
-          active={false}
-          onSelect={handleMockUpdate}
         />
       </nav>
     </header>

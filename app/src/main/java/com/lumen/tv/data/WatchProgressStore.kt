@@ -35,4 +35,10 @@ object WatchProgressStore {
         if (pos <= 0L || dur <= 0L) return 0f
         return (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
     }
+
+    fun hasAny(context: Context): Boolean = prefs(context).all.isNotEmpty()
+
+    fun clearAll(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
 }

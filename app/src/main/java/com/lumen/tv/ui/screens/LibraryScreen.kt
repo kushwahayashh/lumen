@@ -239,13 +239,13 @@ private fun BreadcrumbBar(
         label = "crumbScale",
     )
     val bg by animateColorAsState(
-        targetValue = if (focused) LumenColors.Focus else LumenColors.Surface,
+        targetValue = if (focused) LumenColors.RowFocus else LumenColors.Surface,
         animationSpec = tween(180, easing = EaseTv),
         label = "crumbBg",
     )
-    val primaryFg = if (focused) LumenColors.Background else LumenColors.Text
-    val mutedFg = if (focused) LumenColors.Background else LumenColors.Muted
-    val sepFg = if (focused) LumenColors.Background.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.28f)
+    val primaryFg = if (focused) Color.White else LumenColors.Text
+    val mutedFg = if (focused) Color.White.copy(alpha = 0.65f) else LumenColors.Muted
+    val sepFg = if (focused) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.28f)
 
     val parts = remember(path) {
         listOf("Home") + path.split('/').filter { it.isNotBlank() }
@@ -327,13 +327,13 @@ private fun LibraryRow(
         label = "rowScale",
     )
     val bg by animateColorAsState(
-        targetValue = if (focused) LumenColors.Focus else LumenColors.Surface,
+        targetValue = if (focused) LumenColors.RowFocus else LumenColors.Surface,
         animationSpec = tween(180, easing = EaseTv),
         label = "rowBg",
     )
 
-    val primaryFg = if (focused) LumenColors.Background else LumenColors.Text
-    val metaFg = if (focused) Color(0x9E000000) else LumenColors.Muted
+    val primaryFg = if (focused) Color.White else LumenColors.Text
+    val metaFg = if (focused) Color.White.copy(alpha = 0.72f) else LumenColors.Muted
     val durationLabel = if (!item.isFolder) {
         item.durationFormatted ?: item.duration?.let { LibraryApi.formatDuration(it) }
     } else null
@@ -423,7 +423,7 @@ private fun LibraryRow(
                         .height(3.dp)
                         .clip(CircleShape)
                         .background(
-                            if (focused) Color.Black.copy(alpha = 0.12f)
+                            if (focused) Color.White.copy(alpha = 0.16f)
                             else Color.White.copy(alpha = 0.08f),
                         ),
                 ) {
@@ -432,7 +432,7 @@ private fun LibraryRow(
                             .fillMaxHeight()
                             .fillMaxWidth(progress.coerceIn(0.02f, 1f))
                             .clip(CircleShape)
-                            .background(if (focused) LumenColors.Background else LumenColors.Text),
+                            .background(if (focused) Color.White else LumenColors.Text),
                     )
                 }
             }

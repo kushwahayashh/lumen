@@ -6,6 +6,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -20,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,20 +33,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.compose.foundation.Image
 import androidx.tv.material3.Text
 import com.lumen.tv.R
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
-import com.lumen.tv.update.AppUpdater
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 enum class NavTab { HOME, LIBRARY, SETTINGS }
 
@@ -132,6 +128,7 @@ fun TopNav(
             NavPill(
                 label = "Settings",
                 iconRes = R.drawable.ic_solar_settings,
+                iconOnly = true,
                 active = current == NavTab.SETTINGS,
                 onClick = { onSelectTab(NavTab.SETTINGS) },
                 modifier = if (current == NavTab.SETTINGS && activePillFocusRequester != null) {
@@ -142,50 +139,8 @@ fun TopNav(
                 downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
-            UpdateNavPill(
-                downFocusRequester = downFocusRequester,
-                onFocusChanged = onNavFocusChanged,
-            )
         }
     }
-}
-
-@Composable
-private fun UpdateNavPill(
-    downFocusRequester: FocusRequester? = null,
-    onFocusChanged: ((Boolean) -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var label by remember { mutableStateOf("Update") }
-    var busy by remember { mutableStateOf(false) }
-
-    NavPill(
-        label = label,
-        iconRes = R.drawable.ic_solar_update,
-        active = false,
-        onClick = {
-            if (busy) return@NavPill
-            busy = true
-            label = "Updating…"
-            scope.launch {
-                try {
-                    AppUpdater.downloadAndInstall(context) { pct ->
-                        if (pct != null) label = "$pct%"
-                    }
-                    label = "Update"
-                } catch (_: Exception) {
-                    label = "Failed"
-                    delay(2000)
-                    label = "Update"
-                } finally {
-                    busy = false
-                }
-            }
-        },
-        downFocusRequester = downFocusRequester,
-        onFocusChanged = onFocusChanged,
-    )
 }
 
 @Composable
@@ -195,6 +150,7 @@ private fun NavPill(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconOnly: Boolean = false,
     downFocusRequester: FocusRequester? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
@@ -254,6 +210,7 @@ private fun NavPill(
             ),
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .graphicsLayer {
                     val s = scaleState.value
@@ -266,15 +223,20 @@ private fun NavPill(
                     spotShadowColor = Color.Black
                 }
                 .background(bg, CircleShape)
-                .padding(start = 13.dp, end = 17.dp, top = 8.dp, bottom = 8.dp),
+                .then(
+                    if (iconOnly) {
+                        Modifier.size(32.dp)
+                    } else {
+                        Modifier
+                            .height(32.dp)
+                            .padding(start = 13.dp, end = 17.dp)
+                    },
+                ),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (iconOnly) {
                 Image(
                     painter = painterResource(iconRes),
-                    contentDescription = null,
+                    contentDescription = label,
                     colorFilter = ColorFilter.tint(fg),
                     modifier = Modifier
                         .size(16.dp)
@@ -284,13 +246,31 @@ private fun NavPill(
                             scaleY = s
                         },
                 )
-                Text(
-                    text = label,
-                    color = fg,
-                    fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = LumenType.PillSize,
-                )
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(fg),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                val s = iconScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
+                    Text(
+                        text = label,
+                        color = fg,
+                        fontFamily = LumenType.SfProRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = LumenType.PillSize,
+                    )
+                }
             }
         }
     }

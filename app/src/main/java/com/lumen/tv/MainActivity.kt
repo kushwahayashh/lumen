@@ -24,18 +24,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import com.lumen.tv.api.LibraryApi
 import com.lumen.tv.api.LibraryItem
 import com.lumen.tv.api.Media
 import com.lumen.tv.api.RailData
 import com.lumen.tv.api.TmdbApi
 import com.lumen.tv.ui.components.NavTab
-import com.lumen.tv.ui.components.TopNav
 import com.lumen.tv.ui.screens.DetailsScreen
 import com.lumen.tv.ui.screens.HomeScreen
 import com.lumen.tv.ui.screens.LibraryScreen
 import com.lumen.tv.ui.screens.PlayerScreen
+import com.lumen.tv.ui.screens.SettingsScreen
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenTheme
 
@@ -209,22 +208,10 @@ private fun LumenApp() {
                     )
                 }
                 ScreenRoute.Settings -> {
-                    val settingsFocusRequester = remember { FocusRequester() }
-                    LaunchedEffect(Unit) {
-                        runCatching { settingsFocusRequester.requestFocus() }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(LumenColors.Background),
-                    ) {
-                        TopNav(
-                            current = NavTab.SETTINGS,
-                            solid = true,
-                            activePillFocusRequester = settingsFocusRequester,
-                            onSelectTab = handleTabSelect,
-                        )
-                    }
+                    SettingsScreen(
+                        onSelectTab = handleTabSelect,
+                        onProgressCleared = { progressRefreshKey += 1 },
+                    )
                 }
             }
         }

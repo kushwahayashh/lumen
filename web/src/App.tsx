@@ -3,7 +3,8 @@ import { FocusProvider, type FocusApi } from './focus/FocusEngine'
 import { Home } from './screens/Home'
 import { Library } from './screens/Library'
 import { Details } from './screens/Details'
-import { TopNav, type NavTarget } from './components/TopNav'
+import { Settings } from './screens/Settings'
+import type { NavTarget } from './components/TopNav'
 import { VideoPlayer } from './components/VideoPlayer'
 import type { Media } from './api/tmdb'
 import { parentOf, type LibraryFile } from './api/library'
@@ -12,6 +13,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTarget>('home')
   const [selected, setSelected] = useState<Media | null>(null)
   const [playingFile, setPlayingFile] = useState<LibraryFile | null>(null)
+  const [watchProgressCleared, setWatchProgressCleared] = useState(false)
   // Backend path of the current library level; "/" is the root.
   const [libraryPath, setLibraryPath] = useState('/')
   const libraryPathRef = useRef('/')
@@ -110,6 +112,7 @@ export default function App() {
         <div style={{ display: selected ? 'none' : 'contents' }}>
           <Library
             path={libraryPath}
+            hideProgress={watchProgressCleared}
             onGoHome={handleGoHome}
             onOpenFolder={handleOpenFolder}
             onOpenSettings={handleOpenSettings}
@@ -118,16 +121,13 @@ export default function App() {
         </div>
       )}
       {activeTab === 'settings' && !selected && (
-        <div className="home screen-enter">
-          <TopNav
-            current="settings"
-            solid
-            autoFocusActive
-            onGoHome={handleGoHome}
-            onOpenLibrary={handleOpenLibrary}
-            onOpenSettings={handleOpenSettings}
-          />
-        </div>
+        <Settings
+          watchProgressCleared={watchProgressCleared}
+          onClearWatchProgress={() => setWatchProgressCleared(true)}
+          onGoHome={handleGoHome}
+          onOpenLibrary={handleOpenLibrary}
+          onOpenSettings={handleOpenSettings}
+        />
       )}
       {selected && <Details media={selected} />}
       {playingFile && (

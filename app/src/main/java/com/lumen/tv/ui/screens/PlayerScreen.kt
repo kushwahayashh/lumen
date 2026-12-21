@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -767,17 +768,18 @@ fun PlayerScreen(
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     subtitleView?.apply {
-                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.sf_pro_rounded_semibold)
+                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.ibm_plex_mono_regular)
                         setStyle(
                             CaptionStyleCompat(
                                 AndroidColor.WHITE,
+                                AndroidColor.BLACK,
                                 AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_NONE,
                                 AndroidColor.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                                AndroidColor.argb(220, 0, 0, 0),
                                 subTypeface,
                             ),
                         )
+                        setFractionalTextSize(0.032f)
                         setApplyEmbeddedStyles(false)
                         setApplyEmbeddedFontSizes(false)
                     }
@@ -792,12 +794,13 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center),
         )
 
+        val toastBottomPadding = (LocalConfiguration.current.screenHeightDp * 0.20f).dp
         PlayerToastOverlay(
             label = toastLabel,
             visible = toastVisible,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 96.dp),
+                .padding(bottom = toastBottomPadding),
         )
 
         PlayerOsdOverlay(
@@ -857,8 +860,10 @@ private fun PlayerToastOverlay(
             modifier = modifier
                 .graphicsLayer {
                     val a = alphaState.value
+                    val s = 0.92f + 0.08f * a
                     alpha = a
-                    translationY = (1f - a) * 6.dp.toPx()
+                    scaleX = s
+                    scaleY = s
                 }
                 .clip(CircleShape)
                 .background(LumenColors.PillBackground)
