@@ -17,6 +17,15 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("lumen-release.jks")
+            storePassword = "YOUR_KEYSTORE_PASSWORD"
+            keyAlias = "lumen"
+            keyPassword = "YOUR_KEYSTORE_PASSWORD"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -24,9 +33,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Sign with debug key when no release keystore is configured so CI
-            // always produces an installable APK for personal TV sideloading.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
