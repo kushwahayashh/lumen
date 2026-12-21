@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +57,7 @@ fun Hero(
         modifier = modifier
             .fillMaxWidth()
             .height(LumenDimens.HeroHeight)
+            .graphicsLayer {}
             .background(LumenColors.Background),
     ) {
         if (media != null) {
@@ -76,18 +79,14 @@ fun Hero(
                 }
             }
 
-            // Horizontal scrim (left dark → transparent)
+            // Combined horizontal + vertical scrims in one draw node.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(HeroHorizontalScrim),
-            )
-
-            // Vertical scrim (bottom #090909 → transparent)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(HeroVerticalScrim),
+                    .drawBehind {
+                        drawRect(HeroHorizontalScrim)
+                        drawRect(HeroVerticalScrim)
+                    },
             )
 
             // Left-aligned hero text
@@ -98,7 +97,8 @@ fun Hero(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth(0.52f)
-                    .padding(start = LumenDimens.SafeX, bottom = 36.dp),
+                    .padding(start = LumenDimens.SafeX, bottom = 36.dp)
+                    .graphicsLayer {},
             ) { current ->
                 Column {
                     Text(
@@ -112,7 +112,7 @@ fun Hero(
                             shadow = Shadow(
                                 color = Color(0x99000000),
                                 offset = Offset(0f, 2f),
-                                blurRadius = 18f,
+                                blurRadius = 8f,
                             ),
                         ),
                         maxLines = 2,

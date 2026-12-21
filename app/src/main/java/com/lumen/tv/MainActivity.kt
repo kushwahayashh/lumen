@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import com.lumen.tv.api.LibraryApi
 import com.lumen.tv.api.LibraryItem
 import com.lumen.tv.api.Media
@@ -49,11 +51,15 @@ private fun LumenApp() {
     var playingFile by remember { mutableStateOf<LibraryItem?>(null) }
     var progressRefreshKey by remember { mutableIntStateOf(0) }
 
-    // Cache TMDB Home data + scroll position across Details/Library round-trips.
+    // Cache TMDB Home data + vertical/horizontal scroll + last focused card across round-trips.
+    // Store lastHomeFocusKey in a plain array (not Compose State) so updating it on
+    // every D-pad move causes zero recompositions while still restoring focus on Back.
     var homeRails by remember { mutableStateOf<List<RailData>>(emptyList()) }
     var homeFeatured by remember { mutableStateOf<List<Media>>(emptyList()) }
     var homeStatus by remember { mutableStateOf("loading") }
     val homeScrollState = rememberScrollState()
+    val homeRailScrollStates = remember { mutableMapOf<String, ScrollState>() }
+    val lastHomeFocusKey = remember { arrayOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         try {
@@ -71,6 +77,10 @@ private fun LumenApp() {
 
     val handleSelectMedia = remember {
         { media: Media -> selectedMedia = media }
+    }
+
+    val handleHomeFocusKey = remember {
+        { key: String -> lastHomeFocusKey[0] = key }
     }
 
     val handleTabSelect = remember {
@@ -129,6 +139,9 @@ private fun LumenApp() {
                     featured = homeFeatured,
                     status = homeStatus,
                     scrollState = homeScrollState,
+                    railScrollStates = homeRailScrollStates,
+                    restoreFocusKey = lastHomeFocusKey[0],
+                    onFocusKeyChanged = handleHomeFocusKey,
                     onSelectMedia = handleSelectMedia,
                     onSelectTab = handleTabSelect,
                 )
@@ -143,6 +156,10 @@ private fun LumenApp() {
                 )
             }
             activeTab == NavTab.SETTINGS -> {
+                val settingsFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { settingsFocusRequester.requestFocus() }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -151,6 +168,7 @@ private fun LumenApp() {
                     TopNav(
                         current = NavTab.SETTINGS,
                         solid = true,
+                        activePillFocusRequester = settingsFocusRequester,
                         onSelectTab = handleTabSelect,
                     )
                 }

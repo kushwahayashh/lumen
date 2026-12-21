@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -60,6 +61,9 @@ fun HomeScreen(
     featured: List<Media>,
     status: String,
     scrollState: ScrollState,
+    railScrollStates: MutableMap<String, ScrollState>,
+    restoreFocusKey: String?,
+    onFocusKeyChanged: (String) -> Unit,
     onSelectMedia: (Media) -> Unit,
     onSelectTab: (NavTab) -> Unit,
 ) {
@@ -68,6 +72,13 @@ fun HomeScreen(
     val verticalPivot = rememberTvPivotSpec(parentFraction = 0.46f, childFraction = 0f)
     val heroFocusRequester = remember { FocusRequester() }
     val topNavFocusRequester = remember { FocusRequester() }
+    val firstRailCardFocusRequester = remember { FocusRequester() }
+    val restoreCardFocusRequester = remember { FocusRequester() }
+    val hasFirstCard = rails.firstOrNull()?.items?.isNotEmpty() == true
+    val hasRestorableCard = remember(rails, restoreFocusKey) {
+        restoreFocusKey != null && restoreFocusKey != "hero" &&
+            rails.any { r -> r.items.any { "${r.title}:${it.mediaType}-${it.id}" == restoreFocusKey } }
+    }
 
     if (status == "loading") {
         Box(
@@ -98,13 +109,16 @@ fun HomeScreen(
         return
     }
 
-    // Seed focus onto Hero when Home opens at the top (matching web UI:
-    // full Hero visible, Left/Right cycles Hero, Up → TopNav, Down → first rail).
+    // Restore focus onto the last focused poster when returning from Details,
+    // or seed onto Hero on initial launch / when returning from top-level tabs.
     LaunchedEffect(status) {
-        if (status == "ready" && scrollState.value == 0) {
-            try {
-                heroFocusRequester.requestFocus()
-            } catch (_: Exception) {
+        if (status == "ready") {
+            runCatching {
+                if (hasRestorableCard) {
+                    restoreCardFocusRequester.requestFocus()
+                } else {
+                    heroFocusRequester.requestFocus()
+                }
             }
         }
     }
@@ -126,16 +140,24 @@ fun HomeScreen(
                 featured = featured,
                 heroFocusRequester = heroFocusRequester,
                 topNavFocusRequester = topNavFocusRequester,
+                downFocusRequester = if (hasFirstCard) firstRailCardFocusRequester else null,
+                onHeroFocused = { onFocusKeyChanged("hero") },
                 onSelectMedia = onSelectMedia,
                 onSelectTab = onSelectTab,
             )
 
             rails.forEachIndexed { index, rail ->
+                val railScrollState = railScrollStates.getOrPut(rail.title) { ScrollState(0) }
                 key(rail.title) {
                     Rail(
                         rail = rail,
                         onSelect = onSelectMedia,
+                        scrollState = railScrollState,
+                        firstCardFocusRequester = if (index == 0) firstRailCardFocusRequester else null,
+                        restoreFocusKey = restoreFocusKey,
+                        restoreFocusRequester = restoreCardFocusRequester,
                         upFocusRequester = if (index == 0) heroFocusRequester else null,
+                        onCardFocused = onFocusKeyChanged,
                     )
                 }
             }
@@ -153,6 +175,8 @@ private fun HeroHeader(
     featured: List<Media>,
     heroFocusRequester: FocusRequester,
     topNavFocusRequester: FocusRequester,
+    downFocusRequester: FocusRequester?,
+    onHeroFocused: () -> Unit,
     onSelectMedia: (Media) -> Unit,
     onSelectTab: (NavTab) -> Unit,
 ) {
@@ -204,7 +228,11 @@ private fun HeroHeader(
                 .fillMaxWidth()
                 .height(172.dp)
                 .focusRequester(heroFocusRequester)
-                .focusProperties { up = topNavFocusRequester }
+                .focusProperties {
+                    up = topNavFocusRequester
+                    if (downFocusRequester != null) down = downFocusRequester
+                }
+                .onFocusChanged { if (it.isFocused) onHeroFocused() }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val isRepeat = event.nativeKeyEvent.repeatCount > 0

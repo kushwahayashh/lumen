@@ -1,6 +1,7 @@
 package com.lumen.tv.ui.screens
 
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.animateColorAsState
@@ -386,6 +387,11 @@ fun PlayerScreen(
         revealOsd()
     }
 
+    // Grab D-pad focus immediately on mount so remote input works while stream URL resolves.
+    LaunchedEffect(Unit) {
+        runCatching { rootFocusRequester.requestFocus() }
+    }
+
     // Resolve Modal fast tunnel stream URL, resume from saved position, & play.
     LaunchedEffect(file.path) {
         isBuffering = true
@@ -693,13 +699,16 @@ fun PlayerScreen(
                 }
             },
     ) {
-        // Native Media3 video surface
+        // Native Media3 video surface (non-focusable so it never steals D-pad focus)
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
                     keepScreenOn = true
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 }
             },
             modifier = Modifier.fillMaxSize(),

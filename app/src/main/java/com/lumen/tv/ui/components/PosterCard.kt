@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
@@ -42,7 +43,10 @@ fun PosterCard(
     media: Media,
     onSelect: (Media) -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    restoreFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
 
@@ -70,13 +74,30 @@ fun PosterCard(
             .width(LumenDimens.PosterWidth)
             .height(LumenDimens.PosterHeight)
             .then(
+                if (focusRequester != null) {
+                    Modifier.focusRequester(focusRequester)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (restoreFocusRequester != null) {
+                    Modifier.focusRequester(restoreFocusRequester)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
                 if (upFocusRequester != null) {
                     Modifier.focusProperties { up = upFocusRequester }
                 } else {
                     Modifier
                 },
             )
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

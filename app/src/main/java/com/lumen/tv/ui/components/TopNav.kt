@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +52,7 @@ fun TopNav(
     modifier: Modifier = Modifier,
     solid: Boolean = false,
     firstPillFocusRequester: FocusRequester? = null,
+    activePillFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     onNavFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
@@ -92,11 +92,21 @@ fun TopNav(
                 iconRes = R.drawable.ic_solar_home,
                 active = current == NavTab.HOME,
                 onClick = { onSelectTab(NavTab.HOME) },
-                modifier = if (firstPillFocusRequester != null) {
-                    Modifier.focusRequester(firstPillFocusRequester)
-                } else {
-                    Modifier
-                },
+                modifier = Modifier
+                    .then(
+                        if (firstPillFocusRequester != null) {
+                            Modifier.focusRequester(firstPillFocusRequester)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(
+                        if (current == NavTab.HOME && activePillFocusRequester != null) {
+                            Modifier.focusRequester(activePillFocusRequester)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
@@ -105,6 +115,11 @@ fun TopNav(
                 iconRes = R.drawable.ic_solar_library,
                 active = current == NavTab.LIBRARY,
                 onClick = { onSelectTab(NavTab.LIBRARY) },
+                modifier = if (current == NavTab.LIBRARY && activePillFocusRequester != null) {
+                    Modifier.focusRequester(activePillFocusRequester)
+                } else {
+                    Modifier
+                },
                 downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
@@ -113,6 +128,11 @@ fun TopNav(
                 iconRes = R.drawable.ic_solar_settings,
                 active = current == NavTab.SETTINGS,
                 onClick = { onSelectTab(NavTab.SETTINGS) },
+                modifier = if (current == NavTab.SETTINGS && activePillFocusRequester != null) {
+                    Modifier.focusRequester(activePillFocusRequester)
+                } else {
+                    Modifier
+                },
                 downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
@@ -204,7 +224,6 @@ private fun NavPill(
                 indication = null,
                 onClick = onClick,
             )
-            .focusable()
             .padding(start = 13.dp, end = 17.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(

@@ -8,7 +8,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +64,9 @@ import com.lumen.tv.ui.components.rememberTvPivotSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
-import kotlinx.coroutines.launch
 
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val RowShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -84,9 +82,12 @@ fun LibraryScreen(
     var status by remember { mutableStateOf("loading") }
 
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val crumbFocusRequester = remember { FocusRequester() }
     val verticalPivot = rememberTvPivotSpec(parentFraction = 0.32f, childFraction = 0f)
+
+    LaunchedEffect(Unit) {
+        runCatching { crumbFocusRequester.requestFocus() }
+    }
 
     LaunchedEffect(path) {
         status = "loading"
@@ -99,7 +100,7 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(path, status) {
-        if (status == "ready") {
+        if (status == "ready" || status == "error") {
             runCatching { crumbFocusRequester.requestFocus() }
         }
     }
@@ -117,11 +118,6 @@ fun LibraryScreen(
                 current = NavTab.LIBRARY,
                 solid = true,
                 onSelectTab = onSelectTab,
-                onNavFocusChanged = { focused ->
-                    if (focused) {
-                        scope.launch { listState.animateScrollToItem(0) }
-                    }
-                },
             )
         }
 
@@ -237,7 +233,7 @@ private fun BreadcrumbBar(
 ) {
     var focused by remember { mutableStateOf(false) }
 
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.01f else 1f,
         animationSpec = tween(200, easing = EaseTv),
         label = "crumbScale",
@@ -255,60 +251,63 @@ private fun BreadcrumbBar(
         listOf("Home") + path.split('/').filter { it.isNotBlank() }
     }
 
-    val shape = RoundedCornerShape(8.dp)
-
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onGoUp,
-            )
-            .focusable()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            ),
     ) {
-        Image(
-            painter = painterResource(R.drawable.ic_solar_back_folder),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(primaryFg),
-            modifier = Modifier.size(18.dp),
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(RowShape)
+                .background(bg)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            parts.forEachIndexed { idx, label ->
-                val isLast = idx == parts.lastIndex
-                if (idx > 0) {
+            Image(
+                painter = painterResource(R.drawable.ic_solar_back_folder),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(primaryFg),
+                modifier = Modifier.size(18.dp),
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                parts.forEachIndexed { idx, label ->
+                    val isLast = idx == parts.lastIndex
+                    if (idx > 0) {
+                        Text(
+                            text = "/",
+                            color = sepFg,
+                            fontFamily = LumenType.SfProRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                        )
+                    }
                     Text(
-                        text = "/",
-                        color = sepFg,
+                        text = label,
+                        color = if (isLast) primaryFg else mutedFg,
                         fontFamily = LumenType.SfProRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = label,
-                    color = if (isLast) primaryFg else mutedFg,
-                    fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -322,7 +321,7 @@ private fun LibraryRow(
 ) {
     var focused by remember { mutableStateOf(false) }
 
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.01f else 1f,
         animationSpec = tween(200, easing = EaseTv),
         label = "rowScale",
@@ -339,25 +338,27 @@ private fun LibraryRow(
         item.durationFormatted ?: item.duration?.let { LibraryApi.formatDuration(it) }
     } else null
 
-    val shape = RoundedCornerShape(8.dp)
-
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-            )
-            .focusable(),
+            ),
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(RowShape)
+                .background(bg),
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -414,25 +415,26 @@ private fun LibraryRow(
             }
         }
 
-        if (progress > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (focused) Color.Black.copy(alpha = 0.12f)
-                        else Color.White.copy(alpha = 0.08f),
-                    ),
-            ) {
+            if (progress > 0f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+                        .height(3.dp)
                         .clip(CircleShape)
-                        .background(if (focused) LumenColors.Background else LumenColors.Text),
-                )
+                        .background(
+                            if (focused) Color.Black.copy(alpha = 0.12f)
+                            else Color.White.copy(alpha = 0.08f),
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                            .clip(CircleShape)
+                            .background(if (focused) LumenColors.Background else LumenColors.Text),
+                    )
+                }
             }
         }
     }
