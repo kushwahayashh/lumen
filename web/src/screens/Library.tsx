@@ -22,11 +22,13 @@ export function Library({
   path,
   onGoHome,
   onOpenFolder,
+  onOpenSettings,
   onPlayFile,
 }: {
   path: string
   onGoHome: () => void
   onOpenFolder: (folderPath: string) => void
+  onOpenSettings: () => void
   onPlayFile: (file: LibraryFile) => void
 }) {
   const [listing, setListing] = useState<LibraryListing | null>(null)
@@ -57,6 +59,7 @@ export function Library({
         solid
         onGoHome={onGoHome}
         onOpenLibrary={() => onOpenFolder('/')}
+        onOpenSettings={onOpenSettings}
       />
 
       <Breadcrumb path={path} onNavigate={onOpenFolder} />

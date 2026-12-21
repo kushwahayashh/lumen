@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchHomeRails, type Media, type Rail as RailData } from '../api/tmdb'
+import { fetchHomeRails, IMG, type Media, type Rail as RailData } from '../api/tmdb'
 import { Hero } from '../components/Hero'
 import { Rail } from '../components/Rail'
 import { TopNav } from '../components/TopNav'
@@ -11,10 +11,12 @@ export function Home({
   visible,
   onSelect,
   onOpenLibrary,
+  onOpenSettings,
 }: {
   visible: boolean
   onSelect: (m: Media) => void
   onOpenLibrary: () => void
+  onOpenSettings: () => void
 }) {
   const [rails, setRails] = useState<RailData[]>([])
   const [featured, setFeatured] = useState<Media[]>([])
@@ -51,16 +53,39 @@ export function Home({
     return () => clearInterval(timer)
   }, [visible, featured, heroIndex])
 
-  // Allow Left/Right D-pad to cycle hero slides when Home is visible and nothing is focused.
+  // Prefetch adjacent hero backdrops for instant Left/Right crossfades (matches Android TV).
   useEffect(() => {
-    if (!visible || featured.length < 2) return
+    if (featured.length < 2) return
+    const nextIdx = (heroIndex + 1) % featured.length
+    const prevIdx = (heroIndex - 1 + featured.length) % featured.length
+    for (const idx of [nextIdx, prevIdx]) {
+      const path = featured[idx]?.backdropPath
+      if (path) {
+        const img = new Image()
+        img.src = IMG.backdrop(path)
+      }
+    }
+  }, [featured, heroIndex])
+
+  // Allow Left/Right D-pad to cycle hero slides & Enter/OK to open Details when Hero is focused.
+  useEffect(() => {
+    if (!visible || featured.length === 0) return
     const onHeroStep = (e: Event) => {
+      if (featured.length < 2) return
       const delta = (e as CustomEvent<number>).detail
       setHeroIndex((i) => (i + delta + featured.length) % featured.length)
     }
+    const onHeroSelect = () => {
+      const current = featured[heroIndex]
+      if (current) onSelect(current)
+    }
     window.addEventListener('lumen:hero-step', onHeroStep)
-    return () => window.removeEventListener('lumen:hero-step', onHeroStep)
-  }, [visible, featured.length])
+    window.addEventListener('lumen:hero-select', onHeroSelect)
+    return () => {
+      window.removeEventListener('lumen:hero-step', onHeroStep)
+      window.removeEventListener('lumen:hero-select', onHeroSelect)
+    }
+  }, [visible, featured, heroIndex, onSelect])
 
   if (status === 'loading') {
     return (
@@ -79,6 +104,7 @@ export function Home({
         current="home"
         onGoHome={() => {}}
         onOpenLibrary={onOpenLibrary}
+        onOpenSettings={onOpenSettings}
       />
       <div className="home__hero-wrap">
         <Hero media={featured[heroIndex] ?? null} />

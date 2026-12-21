@@ -42,6 +42,7 @@ android {
         buildConfigField("String", "TMDB_API_KEY", buildConfigString(env("TMDB_API_KEY")))
         buildConfigField("String", "TMDB_PROXY_URL", buildConfigString(env("TMDB_PROXY_URL")))
         buildConfigField("String", "LIBRARY_BASE_URL", buildConfigString(env("LIBRARY_BASE_URL")))
+        buildConfigField("String", "STREAM_PROXY_URL", buildConfigString(env("STREAM_PROXY_URL")))
         buildConfigField("String", "UPDATE_APK_URL", buildConfigString(env("UPDATE_APK_URL")))
     }
 

@@ -2,6 +2,7 @@ package com.lumen.tv.ui.components
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +24,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,6 +35,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.lumen.tv.api.Media
 import com.lumen.tv.api.TmdbApi
+import com.lumen.tv.ui.theme.LumenBrushes
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 
@@ -54,12 +58,17 @@ fun PosterCard(
     // layer/draw phases with zero recompositions during focus transitions.
     val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.10f else 1f,
-        animationSpec = tween(durationMillis = 240, easing = EaseTv),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 620f),
         label = "posterScale",
+    )
+    val bezelAlphaState = animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        label = "posterBezelAlpha",
     )
     val dimAlphaState = animateFloatAsState(
         targetValue = if (focused) 0f else 0.12f,
-        animationSpec = tween(durationMillis = 240, easing = EaseTv),
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
         label = "posterDim",
     )
 
@@ -126,13 +135,18 @@ fun PosterCard(
                     if (dim > 0.001f) {
                         drawRect(Color.Black.copy(alpha = dim))
                     }
-                    val progress = ((scaleState.value - 1f) / 0.10f).coerceIn(0f, 1f)
-                    if (progress > 0.01f) {
-                        val radiusPx = LumenDimens.CardRadius.toPx()
+                    val bezelAlpha = bezelAlphaState.value
+                    if (bezelAlpha > 0.01f) {
+                        val strokePx = 2.5.dp.toPx()
+                        val half = strokePx / 2f
+                        val radiusPx = (LumenDimens.CardRadius.toPx() - half).coerceAtLeast(0f)
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.28f * progress),
+                            brush = LumenBrushes.PosterMetallicBezel,
+                            topLeft = Offset(half, half),
+                            size = Size(size.width - strokePx, size.height - strokePx),
                             cornerRadius = CornerRadius(radiusPx, radiusPx),
-                            style = Stroke(width = 1.2.dp.toPx()),
+                            alpha = bezelAlpha,
+                            style = Stroke(width = strokePx),
                         )
                     }
                 },

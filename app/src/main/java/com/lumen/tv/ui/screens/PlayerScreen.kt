@@ -1,13 +1,16 @@
 package com.lumen.tv.ui.screens
 
+import android.graphics.Color as AndroidColor
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.core.content.res.ResourcesCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -75,6 +78,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.lumen.tv.R
@@ -762,6 +766,21 @@ fun PlayerScreen(
                     isFocusable = false
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    subtitleView?.apply {
+                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.sf_pro_rounded_bold)
+                        setStyle(
+                            CaptionStyleCompat(
+                                AndroidColor.WHITE,
+                                AndroidColor.TRANSPARENT,
+                                AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                AndroidColor.argb(220, 0, 0, 0),
+                                subTypeface,
+                            ),
+                        )
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -1015,36 +1034,57 @@ private fun PlayerCircleButton(
 ) {
     val bg by animateColorAsState(
         targetValue = if (focused) LumenColors.Focus else LumenColors.PillBackground,
-        animationSpec = tween(180, easing = EaseTv),
+        animationSpec = tween(200, easing = EaseTv),
         label = "playerCircleBg",
     )
     val fg by animateColorAsState(
         targetValue = if (focused) LumenColors.Background else LumenColors.PillText,
-        animationSpec = tween(180, easing = EaseTv),
+        animationSpec = tween(200, easing = EaseTv),
         label = "playerCircleFg",
     )
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
-        animationSpec = tween(180, easing = EaseTv),
+    val scaleState = animateFloatAsState(
+        targetValue = if (focused) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
         label = "playerCircleScale",
+    )
+    val iconScaleState = animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+        label = "playerCircleIconScale",
+    )
+    val focusAlphaState = animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(200, easing = EaseTv),
+        label = "playerCircleFocusAlpha",
     )
 
     Box(
         modifier = Modifier
             .size(46.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+                shadowElevation = 10.dp.toPx() * focusAlphaState.value
+                shape = CircleShape
+                clip = true
+                ambientShadowColor = Color.Black
+                spotShadowColor = Color.Black
             }
-            .clip(CircleShape)
-            .background(bg),
+            .background(bg, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Image(
             painter = painterResource(iconRes),
             contentDescription = null,
             colorFilter = ColorFilter.tint(fg),
-            modifier = Modifier.size(27.dp),
+            modifier = Modifier
+                .size(27.dp)
+                .graphicsLayer {
+                    val s = iconScaleState.value
+                    scaleX = s
+                    scaleY = s
+                },
         )
     }
 }
@@ -1081,9 +1121,9 @@ private fun TrackMenuModal(
             Text(
                 text = title,
                 color = LumenColors.Text,
-                fontFamily = LumenType.InstrumentSerif,
+                fontFamily = LumenType.SfProRounded,
                 fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
+                fontSize = 22.sp,
                 modifier = Modifier.padding(start = 4.dp),
             )
 
@@ -1107,17 +1147,46 @@ private fun TrackMenuModal(
                         key = { _, t -> t.id },
                     ) { idx, track ->
                         val isFocused = idx == focusedIndex
-                        val rowBg = when {
+                        val itemScaleState = animateFloatAsState(
+                            targetValue = if (isFocused) 1.02f else 1f,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 700f),
+                            label = "trackItemScale",
+                        )
+                        val itemAlphaState = animateFloatAsState(
+                            targetValue = when {
+                                isFocused -> 1f
+                                track.isSelected -> 0.96f
+                                else -> 0.88f
+                            },
+                            animationSpec = tween(160, easing = EaseTv),
+                            label = "trackItemAlpha",
+                        )
+                        val targetBg = when {
                             isFocused -> LumenColors.Focus
                             track.isSelected -> Color.White.copy(alpha = 0.15f)
                             else -> Color.White.copy(alpha = 0.08f)
                         }
-                        val rowFg = if (isFocused) LumenColors.Background else LumenColors.Text
+                        val rowBg by animateColorAsState(
+                            targetValue = targetBg,
+                            animationSpec = tween(160, easing = EaseTv),
+                            label = "trackItemBg",
+                        )
+                        val rowFg by animateColorAsState(
+                            targetValue = if (isFocused) LumenColors.Background else LumenColors.Text,
+                            animationSpec = tween(160, easing = EaseTv),
+                            label = "trackItemFg",
+                        )
                         val metaFg = if (isFocused) Color(0x9E090909) else LumenColors.Text.copy(alpha = 0.6f)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .graphicsLayer {
+                                    val s = itemScaleState.value
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = itemAlphaState.value
+                                }
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(rowBg)
                                 .padding(horizontal = 12.dp, vertical = 9.dp),

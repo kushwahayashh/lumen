@@ -379,7 +379,13 @@ export function VideoPlayer({
       if (e.key === 'Escape' || e.key === 'Backspace') {
         e.preventDefault()
         e.stopPropagation()
-        onClose()
+        // 3-step TV Back hierarchy: menu → hide OSD controls → close player.
+        if (osdVisibleRef.current) {
+          if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+          setOsdVisible(false)
+        } else {
+          onClose()
+        }
         return
       }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useFocusable } from '../focus/FocusEngine'
 
@@ -8,15 +8,20 @@ type NavButtonProps = {
   label: string
   icon: string
   active?: boolean
+  autoFocus?: boolean
   onSelect: () => void
 }
 
-function NavButton({ label, icon, active, onSelect }: NavButtonProps) {
-  const { ref, focused } = useFocusable<HTMLButtonElement>({
+function NavButton({ label, icon, active, autoFocus, onSelect }: NavButtonProps) {
+  const { ref, focused, focusSelf } = useFocusable<HTMLButtonElement>({
     isHeader: true,
     isCurrent: active,
     onSelect,
   })
+
+  useEffect(() => {
+    if (autoFocus) focusSelf()
+  }, [autoFocus])
 
   return (
     <button
@@ -41,12 +46,14 @@ export function TopNav({
   onOpenLibrary,
   onOpenSettings,
   solid = false,
+  autoFocusActive = false,
 }: {
   current: NavTarget
   onGoHome: () => void
   onOpenLibrary: () => void
   onOpenSettings?: () => void
   solid?: boolean
+  autoFocusActive?: boolean
 }) {
   const [updateLabel, setUpdateLabel] = useState('Update')
   const [updating, setUpdating] = useState(false)
@@ -79,18 +86,21 @@ export function TopNav({
           label="Home"
           icon="solar:home-2-bold"
           active={current === 'home'}
+          autoFocus={autoFocusActive && current === 'home'}
           onSelect={onGoHome}
         />
         <NavButton
           label="Library"
           icon="solar:video-library-bold"
           active={current === 'library'}
+          autoFocus={autoFocusActive && current === 'library'}
           onSelect={onOpenLibrary}
         />
         <NavButton
           label="Settings"
           icon="solar:settings-minimalistic-bold"
           active={current === 'settings'}
+          autoFocus={autoFocusActive && current === 'settings'}
           onSelect={() => onOpenSettings?.()}
         />
         <NavButton

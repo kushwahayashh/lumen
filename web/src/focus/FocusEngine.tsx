@@ -362,7 +362,11 @@ export function FocusProvider({
 
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
-        if (curEntry) curEntry.onSelect?.()
+        if (curEntry) {
+          curEntry.onSelect?.()
+        } else if (heroVisible()) {
+          window.dispatchEvent(new CustomEvent('lumen:hero-select'))
+        }
         return
       }
 

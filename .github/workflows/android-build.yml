@@ -54,6 +54,7 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           TMDB_PROXY_URL: ${{ secrets.TMDB_PROXY_URL }}
           LIBRARY_BASE_URL: ${{ secrets.LIBRARY_BASE_URL }}
+          STREAM_PROXY_URL: ${{ secrets.STREAM_PROXY_URL }}
           UPDATE_APK_URL: ${{ secrets.UPDATE_APK_URL || format('https://github.com/{0}/releases/download/latest/Lumen.apk', github.repository) }}
           KEYSTORE_FILE: lumen-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

@@ -12,7 +12,7 @@ export const IMG = {
   poster: (path: string | null) =>
     path ? `https://image.tmdb.org/t/p/w342${path}` : '',
   backdrop: (path: string | null) =>
-    path ? `https://image.tmdb.org/t/p/original${path}` : '',
+    path ? `https://image.tmdb.org/t/p/w1280${path}` : '',
 }
 
 export type Media = {

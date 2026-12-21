@@ -2,6 +2,9 @@ package com.lumen.tv.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,7 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -29,10 +31,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.Image
 import androidx.tv.material3.Text
 import com.lumen.tv.R
@@ -44,6 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class NavTab { HOME, LIBRARY, SETTINGS }
+
+private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun TopNav(
@@ -194,6 +200,21 @@ private fun NavPill(
 ) {
     var focused by remember { mutableStateOf(false) }
 
+    val scaleState = animateFloatAsState(
+        targetValue = if (focused) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+        label = "pillScale",
+    )
+    val iconScaleState = animateFloatAsState(
+        targetValue = if (focused) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+        label = "pillIconScale",
+    )
+    val focusAlphaState = animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        label = "pillFocusAlpha",
+    )
     val targetBg = when {
         focused -> LumenColors.Focus
         active -> LumenColors.PillActiveBackground
@@ -201,11 +222,20 @@ private fun NavPill(
     }
     val targetFg = if (focused) LumenColors.Background else LumenColors.PillText
 
-    val bg by animateColorAsState(targetBg, tween(180), label = "pillBg")
-    val fg by animateColorAsState(targetFg, tween(180), label = "pillFg")
+    val bg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        label = "pillBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = targetFg,
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        label = "pillFg",
+    )
 
     Box(
         modifier = modifier
+            .zIndex(if (focused) 2f else 0f)
             .then(
                 if (downFocusRequester != null) {
                     Modifier.focusProperties { down = downFocusRequester }
@@ -213,8 +243,6 @@ private fun NavPill(
                     Modifier
                 },
             )
-            .clip(CircleShape)
-            .background(bg)
             .onFocusChanged {
                 focused = it.isFocused
                 onFocusChanged?.invoke(it.isFocused)
@@ -223,26 +251,47 @@ private fun NavPill(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-            )
-            .padding(start = 13.dp, end = 17.dp, top = 8.dp, bottom = 8.dp),
+            ),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
+                    shadowElevation = 10.dp.toPx() * focusAlphaState.value
+                    shape = CircleShape
+                    clip = true
+                    ambientShadowColor = Color.Black
+                    spotShadowColor = Color.Black
+                }
+                .background(bg, CircleShape)
+                .padding(start = 13.dp, end = 17.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(fg),
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                color = fg,
-                fontFamily = LumenType.SfProRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = LumenType.PillSize,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(fg),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            val s = iconScaleState.value
+                            scaleX = s
+                            scaleY = s
+                        },
+                )
+                Text(
+                    text = label,
+                    color = fg,
+                    fontFamily = LumenType.SfProRounded,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = LumenType.PillSize,
+                )
+            }
         }
     }
 }

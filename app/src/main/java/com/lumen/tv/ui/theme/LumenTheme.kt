@@ -1,6 +1,7 @@
 package com.lumen.tv.ui.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -25,6 +26,17 @@ object LumenColors {
     val PillBackground = Color(0xFF18181A)
     val PillActiveBackground = Color(0xFF303034)
     val PillText = Color(0xFFF5F5F7)
+}
+
+object LumenBrushes {
+    // 100% opaque 135° machined brushed-metal focus bezel for poster cards.
+    val PosterMetallicBezel = Brush.linearGradient(
+        0f to Color(0xFFFFFFFF),
+        0.30f to Color(0xFFB8BDC8),
+        0.58f to Color(0xFF565A64),
+        0.82f to Color(0xFFC2C7D2),
+        1f to Color(0xFFF2F4F8),
+    )
 }
 
 object LumenDimens {

@@ -2,6 +2,9 @@ package com.lumen.tv.ui.screens
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -35,12 +37,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.lumen.tv.R
@@ -196,6 +200,8 @@ fun DetailsScreen(
     }
 }
 
+private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
 @Composable
 private fun ActionPill(
     label: String,
@@ -205,46 +211,81 @@ private fun ActionPill(
 ) {
     var focused by remember { mutableStateOf(false) }
 
+    val scaleState = animateFloatAsState(
+        targetValue = if (focused) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+        label = "actionPillScale",
+    )
+    val iconScaleState = animateFloatAsState(
+        targetValue = if (focused) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+        label = "actionPillIconScale",
+    )
+    val focusAlphaState = animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        label = "actionPillFocusAlpha",
+    )
     val bg by animateColorAsState(
         targetValue = if (focused) LumenColors.Focus else LumenColors.PillBackground,
-        animationSpec = tween(180),
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
         label = "actionPillBg",
     )
     val fg by animateColorAsState(
         targetValue = if (focused) LumenColors.Background else LumenColors.PillText,
-        animationSpec = tween(180),
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
         label = "actionPillFg",
     )
 
     Box(
         modifier = modifier
-            .clip(CircleShape)
-            .background(bg)
+            .zIndex(if (focused) 2f else 0f)
             .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-            )
-            .padding(start = 14.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
+            ),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
+                    shadowElevation = 10.dp.toPx() * focusAlphaState.value
+                    shape = CircleShape
+                    clip = true
+                    ambientShadowColor = Color.Black
+                    spotShadowColor = Color.Black
+                }
+                .background(bg, CircleShape)
+                .padding(start = 14.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
         ) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(fg),
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                color = fg,
-                fontFamily = LumenType.SfProRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = LumenType.PillSize,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(fg),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            val s = iconScaleState.value
+                            scaleX = s
+                            scaleY = s
+                        },
+                )
+                Text(
+                    text = label,
+                    color = fg,
+                    fontFamily = LumenType.SfProRounded,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = LumenType.PillSize,
+                )
+            }
         }
     }
 }

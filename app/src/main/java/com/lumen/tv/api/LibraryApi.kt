@@ -40,6 +40,7 @@ private data class DiscoveryResponse(
 
 object LibraryApi {
     val DEFAULT_BASE: String = BuildConfig.LIBRARY_BASE_URL
+    private val STREAM_PROXY: String = BuildConfig.STREAM_PROXY_URL
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -76,9 +77,16 @@ object LibraryApi {
         }
     }
 
+    private fun wrapStreamProxy(directUrl: String): String {
+        if (STREAM_PROXY.isBlank()) return directUrl
+        val encoded = URLEncoder.encode(directUrl, "UTF-8").replace("+", "%20")
+        return "$STREAM_PROXY$encoded"
+    }
+
     /**
-     * Resolve the direct low-latency Modal fast tunnel URL for streaming,
-     * refreshing automatically after TTL or when `forceRefresh` is set.
+     * Resolve the Modal fast tunnel stream URL (refreshing automatically after
+     * TTL or when `forceRefresh` is set) and wrap it through the Cloudflare
+     * Worker stream proxy when configured.
      */
     suspend fun resolveStreamUrl(
         filePath: String,
@@ -107,8 +115,8 @@ object LibraryApi {
             }
         }.getOrNull() ?: baseUrl.trimEnd('/')
 
-        val encoded = URLEncoder.encode(filePath, "UTF-8")
-        "$base/stream?path=$encoded"
+        val encoded = URLEncoder.encode(filePath, "UTF-8").replace("+", "%20")
+        wrapStreamProxy("$base/stream?path=$encoded")
     }
 
     fun parentOf(path: String): String {

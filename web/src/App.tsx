@@ -3,13 +3,14 @@ import { FocusProvider, type FocusApi } from './focus/FocusEngine'
 import { Home } from './screens/Home'
 import { Library } from './screens/Library'
 import { Details } from './screens/Details'
+import { TopNav, type NavTarget } from './components/TopNav'
 import { VideoPlayer } from './components/VideoPlayer'
 import type { Media } from './api/tmdb'
 import { parentOf, type LibraryFile } from './api/library'
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState<NavTarget>('home')
   const [selected, setSelected] = useState<Media | null>(null)
-  const [showLibrary, setShowLibrary] = useState(false)
   const [playingFile, setPlayingFile] = useState<LibraryFile | null>(null)
   // Backend path of the current library level; "/" is the root.
   const [libraryPath, setLibraryPath] = useState('/')
@@ -19,14 +20,11 @@ export default function App() {
   // The card focused before Details was opened, so Back can restore it.
   const detailsReturnFocus = useRef<string | null>(null)
 
-  // Open Details from whichever screen is on top; remember the focused item.
   const handleSelect = useCallback((m: Media) => {
     detailsReturnFocus.current = focusApi.current?.getFocusId() ?? null
     setSelected(m)
   }, [])
 
-  // Back from Details: drop the selection (the screen underneath is still
-  // mounted) and restore the item it was opened from.
   const handleCloseDetails = useCallback(() => {
     setSelected((s) => {
       if (!s) return s
@@ -36,24 +34,28 @@ export default function App() {
     })
   }, [])
 
-  // Open Library from Home; start at root.
+  const handleGoHome = useCallback(() => {
+    setSelected(null)
+    setPlayingFile(null)
+    libraryPathRef.current = '/'
+    setLibraryPath('/')
+    setActiveTab('home')
+  }, [])
+
   const handleOpenLibrary = useCallback(() => {
+    setSelected(null)
+    setPlayingFile(null)
     libraryPathRef.current = '/'
     setLibraryPath('/')
-    setShowLibrary(true)
+    setActiveTab('library')
   }, [])
 
-  // Fully close Library and return to Home with the hero visible and sidebar
-  // collapsed (no focus restoration — the saved focus was a sidebar item which
-  // would re-expand the sidebar).
-  const handleExitLibrary = useCallback(() => {
-    setShowLibrary(false)
-    libraryPathRef.current = '/'
-    setLibraryPath('/')
+  const handleOpenSettings = useCallback(() => {
+    setSelected(null)
+    setPlayingFile(null)
+    setActiveTab('settings')
   }, [])
 
-  // Back from Library: climb into the current folder's parent if we're drilled
-  // in, otherwise close the screen and return to Home.
   const handleCloseLibrary = useCallback(() => {
     const cur = libraryPathRef.current
     if (cur !== '/') {
@@ -61,7 +63,7 @@ export default function App() {
       libraryPathRef.current = parent
       setLibraryPath(parent)
     } else {
-      setShowLibrary(false)
+      setActiveTab('home')
     }
   }, [])
 
@@ -74,15 +76,16 @@ export default function App() {
     setPlayingFile(file)
   }, [])
 
-  // Back button routes to the topmost layer: Player → Details → Library → Home.
+  // Back button routes to the topmost layer: Player → Details → Library/Settings → Home.
   const handleBack = useCallback(() => {
     if (playingFile) setPlayingFile(null)
     else if (selected) handleCloseDetails()
-    else if (showLibrary) handleCloseLibrary()
+    else if (activeTab === 'library') handleCloseLibrary()
+    else if (activeTab === 'settings') setActiveTab('home')
   }, [
     playingFile,
     selected,
-    showLibrary,
+    activeTab,
     handleCloseDetails,
     handleCloseLibrary,
   ])
@@ -90,27 +93,39 @@ export default function App() {
   return (
     <FocusProvider onBack={handleBack} apiRef={focusApi}>
       {/* Home stays mounted so its rails data, scroll position and focused
-          card all survive a round-trip into Library/Details — it's only hidden
-          while a screen is on top. display:contents keeps it layout-transparent
-          when visible (as if this wrapper weren't here). */}
+          card all survive a round-trip into Library/Details/Settings. */}
       <div
         style={{
-          display: selected || showLibrary ? 'none' : 'contents',
+          display: selected || activeTab !== 'home' ? 'none' : 'contents',
         }}
       >
         <Home
-          visible={!selected && !showLibrary && !playingFile}
+          visible={!selected && activeTab === 'home' && !playingFile}
           onSelect={handleSelect}
           onOpenLibrary={handleOpenLibrary}
+          onOpenSettings={handleOpenSettings}
         />
       </div>
-      {showLibrary && (
+      {activeTab === 'library' && (
         <div style={{ display: selected ? 'none' : 'contents' }}>
           <Library
             path={libraryPath}
-            onGoHome={handleExitLibrary}
+            onGoHome={handleGoHome}
             onOpenFolder={handleOpenFolder}
+            onOpenSettings={handleOpenSettings}
             onPlayFile={handlePlayFile}
+          />
+        </div>
+      )}
+      {activeTab === 'settings' && !selected && (
+        <div className="home">
+          <TopNav
+            current="settings"
+            solid
+            autoFocusActive
+            onGoHome={handleGoHome}
+            onOpenLibrary={handleOpenLibrary}
+            onOpenSettings={handleOpenSettings}
           />
         </div>
       )}

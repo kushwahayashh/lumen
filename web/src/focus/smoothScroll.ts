@@ -200,11 +200,14 @@ export function scrollElementIntoView(
   }
 
   if (hParent && mode !== 'top') {
+    // Left-aligned pivot flush with SafeX (scroll-padding-left: 48px),
+    // matching Android TV's Rail rowPivot (parentFraction = 0.044f).
     const pRect = hParent.getBoundingClientRect()
     const eRect = el.getBoundingClientRect()
     const elLeftInContent = eRect.left - pRect.left + hParent.scrollLeft
-    const targetLeft =
-      elLeftInContent - hParent.clientWidth / 2 + eRect.width / 2
+    const padLeft =
+      parseFloat(getComputedStyle(hParent).scrollPaddingLeft) || 48
+    const targetLeft = elLeftInContent - padLeft
     animateScroll(hParent, { left: targetLeft }, { instant: opts.instant })
   }
 }
