@@ -724,7 +724,7 @@ fun PlayerScreen(
                     .padding(bottom = 96.dp)
                     .alpha(toastAlpha)
                     .clip(CircleShape)
-                    .background(Color(0xCC18181A))
+                    .background(LumenColors.PillBackground)
                     .padding(horizontal = 20.dp, vertical = 9.dp),
             ) {
                 Text(
@@ -764,7 +764,7 @@ fun PlayerScreen(
                     color = LumenColors.Text,
                     fontFamily = LumenType.SfProRounded,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = 22.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -921,7 +921,7 @@ private fun TrackMenuModal(
                 .width(440.dp)
                 .heightIn(max = 360.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xDE18181A))
+                .background(LumenColors.PillBackground)
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

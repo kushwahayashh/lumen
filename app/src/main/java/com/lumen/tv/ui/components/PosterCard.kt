@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,54 +55,61 @@ fun PosterCard(
 
     val shape = RoundedCornerShape(LumenDimens.CardRadius)
 
+    // Keep focus/layout bounds fixed on the outer Box so visual scale and lift
+    // never shift the focused node's BringIntoView rect and bump the parent LazyColumn.
     Box(
         modifier = modifier
             .zIndex(if (focused) 5f else 0f)
             .width(LumenDimens.PosterWidth)
             .height(LumenDimens.PosterHeight)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationY = if (focused) -4f else 0f
-            }
-            .shadow(
-                elevation = if (focused) 20.dp else 0.dp,
-                shape = shape,
-                ambientColor = Color.Black,
-                spotColor = Color.Black,
-            )
-            .clip(shape)
-            .background(LumenColors.Surface)
-            .then(
-                if (focused) {
-                    Modifier.border(1.2.dp, Color.White.copy(alpha = 0.28f), shape)
-                } else {
-                    Modifier
-                },
-            )
             .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { onSelect(media) },
-            )
-            .focusable(),
+            ),
     ) {
-        val posterUrl = TmdbApi.posterUrl(media.posterPath)
-        if (posterUrl != null) {
-            AsyncImage(
-                model = posterUrl,
-                contentDescription = media.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (dimAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dimAlpha)),
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val focusProgress = ((scale - 1f) / 0.10f).coerceIn(0f, 1f)
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = -4f * focusProgress
+                }
+                .shadow(
+                    elevation = if (focused) 20.dp else 0.dp,
+                    shape = shape,
+                    ambientColor = Color.Black,
+                    spotColor = Color.Black,
+                )
+                .clip(shape)
+                .background(LumenColors.Surface)
+                .then(
+                    if (focused) {
+                        Modifier.border(1.2.dp, Color.White.copy(alpha = 0.28f), shape)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            val posterUrl = TmdbApi.posterUrl(media.posterPath)
+            if (posterUrl != null) {
+                AsyncImage(
+                    model = posterUrl,
+                    contentDescription = media.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (dimAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = dimAlpha)),
+                )
+            }
         }
     }
 }
