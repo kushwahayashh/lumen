@@ -267,7 +267,10 @@ fun PlayerScreen(
     var subtitleTracks by remember {
         mutableStateOf(listOf(TrackOption(id = "off", label = "Off", isSelected = true)))
     }
-    var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var audioTracks by remember {
+        mutableStateOf(listOf(TrackOption(id = "off", label = "Off", isSelected = false)))
+    }
+    var audioMuted by remember(file.path) { mutableStateOf(false) }
 
     var osdVisible by remember { mutableStateOf(true) }
     var focused by remember { mutableStateOf(PlayerFocus.SEEK) }
@@ -405,11 +408,17 @@ fun PlayerScreen(
         if (keepOsdOpen) revealOsd()
     }
 
+    fun effectiveAudioTracks(): List<TrackOption> = if (audioMuted) {
+        audioTracks.map { it.copy(isSelected = it.id == "off") }
+    } else {
+        audioTracks
+    }
+
     fun openTrackMenu(kind: TrackMenuKind) {
         osdJob?.cancel()
         osdVisible = true
         focused = if (kind == TrackMenuKind.SUBTITLES) PlayerFocus.SUBTITLES else PlayerFocus.AUDIO
-        val list = if (kind == TrackMenuKind.SUBTITLES) subtitleTracks else audioTracks
+        val list = if (kind == TrackMenuKind.SUBTITLES) subtitleTracks else effectiveAudioTracks()
         menuIndex = list.indexOfFirst { it.isSelected }.coerceAtLeast(0)
         openMenu = kind
     }
@@ -426,14 +435,24 @@ fun PlayerScreen(
                     TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex),
                 )
             }
+            exoPlayer.trackSelectionParameters = builder.build()
             showToast("Subtitles: ${option.label}")
-        } else if (option.group != null) {
-            builder.setOverrideForType(
-                TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex),
-            )
-            showToast("Audio: ${option.label}")
+        } else {
+            if (option.id == "off" || option.group == null) {
+                audioMuted = true
+                exoPlayer.volume = 0f
+                showToast("Audio: Off")
+            } else {
+                audioMuted = false
+                exoPlayer.volume = 1f
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                builder.setOverrideForType(
+                    TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex),
+                )
+                exoPlayer.trackSelectionParameters = builder.build()
+                showToast("Audio: ${option.label}")
+            }
         }
-        exoPlayer.trackSelectionParameters = builder.build()
         openMenu = null
         revealOsd()
     }
@@ -512,7 +531,7 @@ fun PlayerScreen(
 
             override fun onTracksChanged(tracks: Tracks) {
                 subtitleTracks = extractTrackOptions(tracks, C.TRACK_TYPE_TEXT, includeOff = true)
-                audioTracks = extractTrackOptions(tracks, C.TRACK_TYPE_AUDIO, includeOff = false)
+                audioTracks = extractTrackOptions(tracks, C.TRACK_TYPE_AUDIO, includeOff = true)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -605,7 +624,7 @@ fun PlayerScreen(
 
                 val activeMenu = openMenu
                 if (activeMenu != null) {
-                    val list = if (activeMenu == TrackMenuKind.SUBTITLES) subtitleTracks else audioTracks
+                    val list = if (activeMenu == TrackMenuKind.SUBTITLES) subtitleTracks else effectiveAudioTracks()
                     return@onPreviewKeyEvent when (keyCode) {
                         AndroidKeyEvent.KEYCODE_DPAD_DOWN,
                         AndroidKeyEvent.KEYCODE_DPAD_UP -> {
@@ -823,7 +842,7 @@ fun PlayerScreen(
         // Scrollable Subtitles / Audio track modal
         val activeMenu = openMenu
         if (activeMenu != null) {
-            val tracks = if (activeMenu == TrackMenuKind.SUBTITLES) subtitleTracks else audioTracks
+            val tracks = if (activeMenu == TrackMenuKind.SUBTITLES) subtitleTracks else effectiveAudioTracks()
             TrackMenuModal(
                 title = if (activeMenu == TrackMenuKind.SUBTITLES) "Subtitles" else "Audio",
                 tracks = tracks,

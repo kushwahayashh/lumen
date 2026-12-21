@@ -26,12 +26,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +42,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -47,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,13 +67,14 @@ import com.lumen.tv.data.WatchProgressStore
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.TopNav
 import com.lumen.tv.ui.components.rememberSkeletonColor
-import com.lumen.tv.ui.components.rememberTvPivotSpec
+import com.lumen.tv.ui.components.rememberTvNearestSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
 
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val RowShape = RoundedCornerShape(8.dp)
+private const val EAGER_LIST_THRESHOLD = 120
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -81,14 +87,26 @@ fun LibraryScreen(
     onPlayFile: (LibraryItem) -> Unit,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     var listing by remember { mutableStateOf<LibraryListing?>(null) }
     var status by remember { mutableStateOf("loading") }
 
+    val scrollState = rememberScrollState()
     val listState = rememberLazyListState()
     val activeNavFocusRequester = remember { FocusRequester() }
     val crumbFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
-    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.32f, childFraction = 0f)
+
+    val topMarginPx = with(density) { 24.dp.toPx() }
+    val bottomMarginPx = with(density) { 28.dp.toPx() }
+    val nearestSpec = rememberTvNearestSpec(
+        topMarginPx = topMarginPx,
+        bottomMarginPx = bottomMarginPx,
+        stiffness = 460f,
+    )
+
+    val items = listing?.items.orEmpty()
+    val useEagerColumn = items.size <= EAGER_LIST_THRESHOLD
 
     LaunchedEffect(Unit) {
         if (restoreFocusPath == null) {
@@ -98,25 +116,27 @@ fun LibraryScreen(
 
     LaunchedEffect(path) {
         status = "loading"
+        scrollState.scrollTo(0)
         try {
             listing = LibraryApi.fetchLibrary(path)
             status = "ready"
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             status = "error"
         }
     }
 
     LaunchedEffect(path, status) {
         if (status == "ready") {
-            val items = listing?.items.orEmpty()
+            val loadedItems = listing?.items.orEmpty()
             val restoreIdx = if (restoreFocusPath != null) {
-                items.indexOfFirst { it.path == restoreFocusPath }
+                loadedItems.indexOfFirst { it.path == restoreFocusPath }
             } else {
                 -1
             }
             if (restoreIdx >= 0) {
-                // Ensure the target item is composed in LazyColumn before requesting focus.
-                listState.scrollToItem(restoreIdx + 2)
+                if (loadedItems.size > EAGER_LIST_THRESHOLD) {
+                    listState.scrollToItem(restoreIdx + 2)
+                }
                 withFrameNanos { }
                 runCatching { restoreFocusRequester.requestFocus() }
             } else {
@@ -127,89 +147,121 @@ fun LibraryScreen(
         }
     }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides verticalPivot) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LumenColors.Background),
-        contentPadding = PaddingValues(bottom = 52.dp),
-    ) {
-        item(key = "library-topnav") {
-            TopNav(
-                current = NavTab.LIBRARY,
-                solid = true,
-                activePillFocusRequester = activeNavFocusRequester,
-                downFocusRequester = crumbFocusRequester,
-                onSelectTab = onSelectTab,
-            )
-        }
-
-        item(key = "library-breadcrumb") {
-            Box(
+    CompositionLocalProvider(LocalBringIntoViewSpec provides nearestSpec) {
+        if (status == "ready" && items.size > EAGER_LIST_THRESHOLD) {
+            // Very large folders stay lazy with contentType recycling.
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = LumenDimens.SafeX,
-                        end = LumenDimens.SafeX,
-                        top = 4.dp,
-                        bottom = 10.dp,
-                    ),
+                    .fillMaxSize()
+                    .background(LumenColors.Background),
+                contentPadding = PaddingValues(bottom = 52.dp),
             ) {
-                BreadcrumbBar(
-                    path = path,
-                    onGoUp = { onOpenFolder(LibraryApi.parentOf(path)) },
-                    modifier = Modifier
-                        .focusRequester(crumbFocusRequester)
-                        .focusProperties { up = activeNavFocusRequester },
-                )
-            }
-        }
-
-        when (status) {
-            "loading" -> {
-                item(key = "library-loading") {
-                    val skelColor by rememberSkeletonColor()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = LumenDimens.SafeX),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        repeat(8) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(38.dp)
-                                    .clip(RowShape)
-                                    .background(skelColor),
-                            )
-                        }
-                    }
+                item(key = "library-topnav", contentType = "topnav") {
+                    TopNav(
+                        current = NavTab.LIBRARY,
+                        solid = true,
+                        activePillFocusRequester = activeNavFocusRequester,
+                        downFocusRequester = crumbFocusRequester,
+                        onSelectTab = onSelectTab,
+                    )
                 }
-            }
-            "error" -> {
-                item(key = "library-error") {
+
+                item(key = "library-breadcrumb", contentType = "breadcrumb") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(320.dp),
-                        contentAlignment = Alignment.Center,
+                            .padding(
+                                start = LumenDimens.SafeX,
+                                end = LumenDimens.SafeX,
+                                top = 4.dp,
+                                bottom = 10.dp,
+                            ),
                     ) {
-                        Text(
-                            text = "Failed to load the library.",
-                            color = LumenColors.Muted,
-                            fontFamily = LumenType.SfProRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
+                        BreadcrumbBar(
+                            path = path,
+                            onGoUp = { onOpenFolder(LibraryApi.parentOf(path)) },
+                            modifier = Modifier
+                                .focusRequester(crumbFocusRequester)
+                                .focusProperties { up = activeNavFocusRequester },
                         )
                     }
                 }
+
+                items(
+                    items = items,
+                    key = { it.path },
+                    contentType = { if (it.isFolder) "folder" else "file" },
+                ) { item ->
+                    LibraryItemRowSlot(
+                        context = context,
+                        item = item,
+                        progressRefreshKey = progressRefreshKey,
+                        restoreFocusPath = restoreFocusPath,
+                        restoreFocusRequester = restoreFocusRequester,
+                        onOpenFolder = onOpenFolder,
+                        onPlayFile = onPlayFile,
+                    )
+                }
             }
-            "ready" -> {
-                val items = listing?.items.orEmpty()
-                if (items.isEmpty()) {
-                    item(key = "library-empty") {
+        } else {
+            // Pre-compose typical folders once (matches HomeScreen/Rail) so rapid
+            // D-pad holds glide smoothly at 60fps with zero subcomposition jerks.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LumenColors.Background)
+                    .verticalScroll(scrollState)
+                    .padding(bottom = 52.dp),
+            ) {
+                TopNav(
+                    current = NavTab.LIBRARY,
+                    solid = true,
+                    activePillFocusRequester = activeNavFocusRequester,
+                    downFocusRequester = crumbFocusRequester,
+                    onSelectTab = onSelectTab,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = LumenDimens.SafeX,
+                            end = LumenDimens.SafeX,
+                            top = 4.dp,
+                            bottom = 10.dp,
+                        ),
+                ) {
+                    BreadcrumbBar(
+                        path = path,
+                        onGoUp = { onOpenFolder(LibraryApi.parentOf(path)) },
+                        modifier = Modifier
+                            .focusRequester(crumbFocusRequester)
+                            .focusProperties { up = activeNavFocusRequester },
+                    )
+                }
+
+                when (status) {
+                    "loading" -> {
+                        val skelColor by rememberSkeletonColor()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = LumenDimens.SafeX),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            repeat(8) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(38.dp)
+                                        .clip(RowShape)
+                                        .background(skelColor),
+                                )
+                            }
+                        }
+                    }
+                    "error" -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -217,7 +269,7 @@ fun LibraryScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "This folder is empty.",
+                                text = "Failed to load the library.",
                                 color = LumenColors.Muted,
                                 fontFamily = LumenType.SfProRounded,
                                 fontWeight = FontWeight.Bold,
@@ -225,43 +277,80 @@ fun LibraryScreen(
                             )
                         }
                     }
-                } else {
-                    items(
-                        items = items,
-                        key = { it.path },
-                    ) { item ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = LumenDimens.SafeX,
-                                    end = LumenDimens.SafeX,
-                                    bottom = 5.dp,
-                                ),
-                        ) {
-                            val progress = remember(item.path, progressRefreshKey) {
-                                if (item.isFolder) 0f
-                                else WatchProgressStore.getFraction(context, item.path)
+                    "ready" -> {
+                        if (items.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(320.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "This folder is empty.",
+                                    color = LumenColors.Muted,
+                                    fontFamily = LumenType.SfProRounded,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
                             }
-                            LibraryRow(
-                                item = item,
-                                progress = progress,
-                                onClick = {
-                                    if (item.isFolder) onOpenFolder(item.path)
-                                    else onPlayFile(item)
-                                },
-                                modifier = if (item.path == restoreFocusPath) {
-                                    Modifier.focusRequester(restoreFocusRequester)
-                                } else {
-                                    Modifier
-                                },
-                            )
+                        } else if (useEagerColumn) {
+                            items.forEach { item ->
+                                key(item.path) {
+                                    LibraryItemRowSlot(
+                                        context = context,
+                                        item = item,
+                                        progressRefreshKey = progressRefreshKey,
+                                        restoreFocusPath = restoreFocusPath,
+                                        restoreFocusRequester = restoreFocusRequester,
+                                        onOpenFolder = onOpenFolder,
+                                        onPlayFile = onPlayFile,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LibraryItemRowSlot(
+    context: android.content.Context,
+    item: LibraryItem,
+    progressRefreshKey: Int,
+    restoreFocusPath: String?,
+    restoreFocusRequester: FocusRequester,
+    onOpenFolder: (String) -> Unit,
+    onPlayFile: (LibraryItem) -> Unit,
+) {
+    val progress = remember(item.path, progressRefreshKey) {
+        if (item.isFolder) 0f
+        else WatchProgressStore.getFraction(context, item.path)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = LumenDimens.SafeX,
+                end = LumenDimens.SafeX,
+                bottom = 5.dp,
+            ),
+    ) {
+        LibraryRow(
+            item = item,
+            progress = progress,
+            onClick = {
+                if (item.isFolder) onOpenFolder(item.path)
+                else onPlayFile(item)
+            },
+            modifier = if (item.path == restoreFocusPath) {
+                Modifier.focusRequester(restoreFocusRequester)
+            } else {
+                Modifier
+            },
+        )
     }
 }
 
@@ -273,14 +362,16 @@ private fun BreadcrumbBar(
 ) {
     var focused by remember { mutableStateOf(false) }
 
+    // Keep State objects un-delegated so focus animations only execute in
+    // GPU layer/draw phases with zero recompositions during rapid D-pad holds.
     val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.01f else 1f,
-        animationSpec = tween(200, easing = EaseTv),
+        animationSpec = tween(160, easing = EaseTv),
         label = "crumbScale",
     )
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (focused) LumenColors.RowFocus else LumenColors.Surface,
-        animationSpec = tween(180, easing = EaseTv),
+        animationSpec = tween(140, easing = EaseTv),
         label = "crumbBg",
     )
     val primaryFg = if (focused) Color.White else LumenColors.Text
@@ -310,7 +401,7 @@ private fun BreadcrumbBar(
                     scaleY = s
                 }
                 .clip(RowShape)
-                .background(bg)
+                .drawBehind { drawRect(bgState.value) }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -362,22 +453,26 @@ private fun LibraryRow(
 ) {
     var focused by remember { mutableStateOf(false) }
 
+    // Keep State objects un-delegated so focus animations only execute in
+    // GPU layer/draw phases with zero recompositions during rapid D-pad holds.
     val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.01f else 1f,
-        animationSpec = tween(200, easing = EaseTv),
+        animationSpec = tween(160, easing = EaseTv),
         label = "rowScale",
     )
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (focused) LumenColors.RowFocus else LumenColors.Surface,
-        animationSpec = tween(180, easing = EaseTv),
+        animationSpec = tween(140, easing = EaseTv),
         label = "rowBg",
     )
 
     val primaryFg = if (focused) Color.White else LumenColors.Text
     val metaFg = if (focused) Color.White.copy(alpha = 0.72f) else LumenColors.Muted
-    val durationLabel = if (!item.isFolder) {
-        item.durationFormatted ?: item.duration?.let { LibraryApi.formatDuration(it) }
-    } else null
+    val durationLabel = remember(item.isFolder, item.durationFormatted, item.duration) {
+        if (!item.isFolder) {
+            item.durationFormatted ?: item.duration?.let { LibraryApi.formatDuration(it) }
+        } else null
+    }
 
     Box(
         modifier = modifier
@@ -398,63 +493,63 @@ private fun LibraryRow(
                     scaleY = s
                 }
                 .clip(RowShape)
-                .background(bg),
+                .drawBehind { drawRect(bgState.value) },
         ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Image(
-                painter = painterResource(
-                    if (item.isFolder) R.drawable.ic_solar_folder else R.drawable.ic_solar_video,
-                ),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(primaryFg),
-                modifier = Modifier.size(18.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Image(
+                    painter = painterResource(
+                        if (item.isFolder) R.drawable.ic_solar_folder else R.drawable.ic_solar_video,
+                    ),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(primaryFg),
+                    modifier = Modifier.size(18.dp),
+                )
 
-            Text(
-                text = item.name,
-                color = primaryFg,
-                fontFamily = LumenType.SfProRounded,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+                Text(
+                    text = item.name,
+                    color = primaryFg,
+                    fontFamily = LumenType.SfProRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
 
-            if (!item.isFolder && (durationLabel != null || item.sizeFormatted != null)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = durationLabel ?: "",
-                        color = metaFg,
-                        fontFamily = LumenType.SfProRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier.width(68.dp),
-                    )
-                    Text(
-                        text = item.sizeFormatted ?: "",
-                        color = metaFg,
-                        fontFamily = LumenType.SfProRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier.width(76.dp),
-                    )
+                if (!item.isFolder && (durationLabel != null || item.sizeFormatted != null)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = durationLabel ?: "",
+                            color = metaFg,
+                            fontFamily = LumenType.SfProRounded,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        Text(
+                            text = item.sizeFormatted ?: "",
+                            color = metaFg,
+                            fontFamily = LumenType.SfProRounded,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier.width(76.dp),
+                        )
+                    }
                 }
             }
-        }
 
             if (progress > 0f) {
                 Box(

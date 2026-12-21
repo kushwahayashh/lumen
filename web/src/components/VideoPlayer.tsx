@@ -45,6 +45,7 @@ const SUBTITLE_TRACKS: TrackOption[] = [
 ]
 
 const AUDIO_TRACKS: TrackOption[] = [
+  { id: 'off', label: 'Off' },
   { id: 'en-atmos', label: 'English', meta: 'EAC3 5.1 · Atmos' },
   { id: 'hi-ddp', label: 'Hindi', meta: 'DDP 5.1' },
   { id: 'en-comm', label: 'Director Commentary', meta: 'AAC 2.0' },
