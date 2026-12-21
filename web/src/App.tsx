@@ -118,7 +118,7 @@ export default function App() {
         </div>
       )}
       {activeTab === 'settings' && !selected && (
-        <div className="home">
+        <div className="home screen-enter">
           <TopNav
             current="settings"
             solid

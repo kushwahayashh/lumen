@@ -4,6 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -31,6 +38,16 @@ import com.lumen.tv.ui.screens.LibraryScreen
 import com.lumen.tv.ui.screens.PlayerScreen
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenTheme
+
+private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+private sealed interface ScreenRoute {
+    data object Home : ScreenRoute
+    data object Library : ScreenRoute
+    data object Settings : ScreenRoute
+    data class Details(val media: Media) : ScreenRoute
+    data class Player(val file: LibraryItem) : ScreenRoute
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,67 +127,104 @@ private fun LumenApp() {
         }
     }
 
+    val currentRoute: ScreenRoute = when {
+        playingFile != null -> ScreenRoute.Player(playingFile!!)
+        selectedMedia != null -> ScreenRoute.Details(selectedMedia!!)
+        activeTab == NavTab.LIBRARY -> ScreenRoute.Library
+        activeTab == NavTab.SETTINGS -> ScreenRoute.Settings
+        else -> ScreenRoute.Home
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LumenColors.Background),
     ) {
-        when {
-            playingFile != null -> {
-                PlayerScreen(
-                    file = playingFile!!,
-                    onClose = {
-                        playingFile = null
-                        progressRefreshKey += 1
-                    },
-                )
-            }
-            selectedMedia != null -> {
-                DetailsScreen(
-                    media = selectedMedia!!,
-                    onPlay = {},
-                    onWatchLater = {},
-                )
-            }
-            activeTab == NavTab.HOME -> {
-                HomeScreen(
-                    visible = true,
-                    rails = homeRails,
-                    featured = homeFeatured,
-                    status = homeStatus,
-                    scrollState = homeScrollState,
-                    railScrollStates = homeRailScrollStates,
-                    restoreFocusKey = lastHomeFocusKey[0],
-                    onFocusKeyChanged = handleHomeFocusKey,
-                    onSelectMedia = handleSelectMedia,
-                    onSelectTab = handleTabSelect,
-                )
-            }
-            activeTab == NavTab.LIBRARY -> {
-                LibraryScreen(
-                    path = libraryPath,
-                    progressRefreshKey = progressRefreshKey,
-                    onSelectTab = handleTabSelect,
-                    onOpenFolder = { libraryPath = it },
-                    onPlayFile = { playingFile = it },
-                )
-            }
-            activeTab == NavTab.SETTINGS -> {
-                val settingsFocusRequester = remember { FocusRequester() }
-                LaunchedEffect(Unit) {
-                    runCatching { settingsFocusRequester.requestFocus() }
+        AnimatedContent(
+            targetState = currentRoute,
+            contentKey = { route ->
+                when (route) {
+                    ScreenRoute.Home -> "home"
+                    ScreenRoute.Library -> "library"
+                    ScreenRoute.Settings -> "settings"
+                    is ScreenRoute.Details -> "details-${route.media.mediaType}-${route.media.id}"
+                    is ScreenRoute.Player -> "player-${route.file.path}"
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(LumenColors.Background),
-                ) {
-                    TopNav(
-                        current = NavTab.SETTINGS,
-                        solid = true,
-                        activePillFocusRequester = settingsFocusRequester,
+            },
+            transitionSpec = {
+                val involvesPlayer = targetState is ScreenRoute.Player || initialState is ScreenRoute.Player
+                if (involvesPlayer) {
+                    // Pure fade for Player so hardware SurfaceView never scales during transition.
+                    fadeIn(tween(durationMillis = 220, easing = EaseTv))
+                        .togetherWith(fadeOut(tween(durationMillis = 160, easing = EaseTv)))
+                } else {
+                    (fadeIn(tween(durationMillis = 240, easing = EaseTv)) +
+                        scaleIn(
+                            animationSpec = tween(durationMillis = 240, easing = EaseTv),
+                            initialScale = 0.985f,
+                        ))
+                        .togetherWith(fadeOut(tween(durationMillis = 180, easing = EaseTv)))
+                }
+            },
+            label = "screenTransition",
+        ) { route ->
+            when (route) {
+                is ScreenRoute.Player -> {
+                    PlayerScreen(
+                        file = route.file,
+                        onClose = {
+                            playingFile = null
+                            progressRefreshKey += 1
+                        },
+                    )
+                }
+                is ScreenRoute.Details -> {
+                    DetailsScreen(
+                        media = route.media,
+                        onPlay = {},
+                        onWatchLater = {},
+                    )
+                }
+                ScreenRoute.Home -> {
+                    HomeScreen(
+                        visible = true,
+                        rails = homeRails,
+                        featured = homeFeatured,
+                        status = homeStatus,
+                        scrollState = homeScrollState,
+                        railScrollStates = homeRailScrollStates,
+                        restoreFocusKey = lastHomeFocusKey[0],
+                        onFocusKeyChanged = handleHomeFocusKey,
+                        onSelectMedia = handleSelectMedia,
                         onSelectTab = handleTabSelect,
                     )
+                }
+                ScreenRoute.Library -> {
+                    LibraryScreen(
+                        path = libraryPath,
+                        progressRefreshKey = progressRefreshKey,
+                        onSelectTab = handleTabSelect,
+                        onOpenFolder = { libraryPath = it },
+                        onPlayFile = { playingFile = it },
+                    )
+                }
+                ScreenRoute.Settings -> {
+                    val settingsFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(Unit) {
+                        runCatching { settingsFocusRequester.requestFocus() }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LumenColors.Background),
+                    ) {
+                        TopNav(
+                            current = NavTab.SETTINGS,
+                            solid = true,
+                            activePillFocusRequester = settingsFocusRequester,
+                            onSelectTab = handleTabSelect,
+                        )
+                    }
                 }
             }
         }

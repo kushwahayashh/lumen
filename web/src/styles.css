@@ -377,11 +377,35 @@ body {
   font-size: 0.9rem;
 }
 
+@keyframes screenEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes screenFadeOnly {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.screen-enter {
+  animation: screenEnter 0.24s var(--ease-tv) both;
+}
+
 /* ---------- Details ---------- */
 .details {
   height: 100vh;
   overflow-y: auto;
   scrollbar-width: none;
+  animation: screenEnter 0.24s var(--ease-tv) both;
 }
 .details::-webkit-scrollbar {
   display: none;
@@ -463,6 +487,7 @@ body {
   /* Keep the nav + breadcrumb in view when a focused row lifts up. */
   scroll-padding-top: 150px;
   scrollbar-width: none;
+  animation: screenEnter 0.24s var(--ease-tv) both;
 }
 .library::-webkit-scrollbar {
   display: none;
@@ -640,6 +665,7 @@ body {
   background: #000;
   overflow: hidden;
   user-select: none;
+  animation: screenFadeOnly 0.22s var(--ease-tv) both;
 }
 .player--idle {
   cursor: none;

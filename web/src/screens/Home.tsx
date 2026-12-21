@@ -99,7 +99,7 @@ export function Home({
   }
 
   return (
-    <div className="home">
+    <div className={`home${visible ? ' screen-enter' : ''}`}>
       <TopNav
         current="home"
         onGoHome={() => {}}
