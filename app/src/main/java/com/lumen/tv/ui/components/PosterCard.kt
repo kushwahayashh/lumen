@@ -4,9 +4,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +17,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -34,76 +36,115 @@ import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val PosterShape = RoundedCornerShape(LumenDimens.CardRadius)
 
 @Composable
 fun PosterCard(
     media: Media,
     onSelect: (Media) -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    restoreFocusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
 
-    val scale by animateFloatAsState(
+    // Keep State objects un-delegated so animation frames only run in GPU
+    // layer/draw phases with zero recompositions during focus transitions.
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.10f else 1f,
         animationSpec = tween(durationMillis = 240, easing = EaseTv),
         label = "posterScale",
     )
-    val dimAlpha by animateFloatAsState(
+    val dimAlphaState = animateFloatAsState(
         targetValue = if (focused) 0f else 0.12f,
         animationSpec = tween(durationMillis = 240, easing = EaseTv),
         label = "posterDim",
     )
 
-    val shape = RoundedCornerShape(LumenDimens.CardRadius)
+    val interactionSource = remember { MutableInteractionSource() }
+    val posterUrl = remember(media.posterPath) { TmdbApi.posterUrl(media.posterPath) }
 
+    // Keep focus/layout bounds fixed on the outer Box so visual scale and lift
+    // never shift the focused node's BringIntoView rect and bump the parent scroll.
     Box(
         modifier = modifier
             .zIndex(if (focused) 5f else 0f)
             .width(LumenDimens.PosterWidth)
             .height(LumenDimens.PosterHeight)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationY = if (focused) -4f else 0f
-            }
-            .shadow(
-                elevation = if (focused) 20.dp else 0.dp,
-                shape = shape,
-                ambientColor = Color.Black,
-                spotColor = Color.Black,
-            )
-            .clip(shape)
-            .background(LumenColors.Surface)
             .then(
-                if (focused) {
-                    Modifier.border(1.2.dp, Color.White.copy(alpha = 0.28f), shape)
+                if (focusRequester != null) {
+                    Modifier.focusRequester(focusRequester)
                 } else {
                     Modifier
                 },
             )
-            .onFocusChanged { focused = it.isFocused }
+            .then(
+                if (restoreFocusRequester != null) {
+                    Modifier.focusRequester(restoreFocusRequester)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (upFocusRequester != null) {
+                    Modifier.focusProperties { up = upFocusRequester }
+                } else {
+                    Modifier
+                },
+            )
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            }
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = { onSelect(media) },
-            )
-            .focusable(),
+            ),
     ) {
-        val posterUrl = TmdbApi.posterUrl(media.posterPath)
-        if (posterUrl != null) {
-            AsyncImage(
-                model = posterUrl,
-                contentDescription = media.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (dimAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dimAlpha)),
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = scaleState.value
+                    val progress = ((s - 1f) / 0.10f).coerceIn(0f, 1f)
+                    scaleX = s
+                    scaleY = s
+                    translationY = -4f * progress
+                    shadowElevation = 18.dp.toPx() * progress
+                    shape = PosterShape
+                    clip = true
+                    ambientShadowColor = Color.Black
+                    spotShadowColor = Color.Black
+                }
+                .background(LumenColors.Surface)
+                .drawWithContent {
+                    drawContent()
+                    val dim = dimAlphaState.value
+                    if (dim > 0.001f) {
+                        drawRect(Color.Black.copy(alpha = dim))
+                    }
+                    val progress = ((scaleState.value - 1f) / 0.10f).coerceIn(0f, 1f)
+                    if (progress > 0.01f) {
+                        val radiusPx = LumenDimens.CardRadius.toPx()
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.28f * progress),
+                            cornerRadius = CornerRadius(radiusPx, radiusPx),
+                            style = Stroke(width = 1.2.dp.toPx()),
+                        )
+                    }
+                },
+        ) {
+            if (posterUrl != null) {
+                AsyncImage(
+                    model = posterUrl,
+                    contentDescription = media.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

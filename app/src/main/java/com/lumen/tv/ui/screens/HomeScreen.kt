@@ -1,31 +1,45 @@
 package com.lumen.tv.ui.screens
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.lumen.tv.api.Media
 import com.lumen.tv.api.RailData
+import com.lumen.tv.api.TmdbApi
 import com.lumen.tv.ui.components.Hero
 import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.components.NavTab
@@ -36,7 +50,6 @@ import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val HERO_ROTATE_MS = 10_000L
 
@@ -47,19 +60,24 @@ fun HomeScreen(
     rails: List<RailData>,
     featured: List<Media>,
     status: String,
-    listState: LazyListState,
+    scrollState: ScrollState,
+    railScrollStates: MutableMap<String, ScrollState>,
+    restoreFocusKey: String?,
+    onFocusKeyChanged: (String) -> Unit,
     onSelectMedia: (Media) -> Unit,
     onSelectTab: (NavTab) -> Unit,
 ) {
-    var heroIndex by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
-    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.24f, childFraction = 0f)
-
-    // Auto-rotate Hero every 10s while Home is visible.
-    LaunchedEffect(visible, featured, heroIndex) {
-        if (!visible || featured.size < 2) return@LaunchedEffect
-        delay(HERO_ROTATE_MS)
-        heroIndex = (heroIndex + 1) % featured.size
+    // Matches web UI's `scroll-padding-top: 360px` (~46% of viewport): focused
+    // rails settle comfortably in the lower half instead of jumping to the top/center.
+    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.46f, childFraction = 0f)
+    val heroFocusRequester = remember { FocusRequester() }
+    val topNavFocusRequester = remember { FocusRequester() }
+    val firstRailCardFocusRequester = remember { FocusRequester() }
+    val restoreCardFocusRequester = remember { FocusRequester() }
+    val hasFirstCard = rails.firstOrNull()?.items?.isNotEmpty() == true
+    val hasRestorableCard = remember(rails, restoreFocusKey) {
+        restoreFocusKey != null && restoreFocusKey != "hero" &&
+            rails.any { r -> r.items.any { "${r.title}:${it.mediaType}-${it.id}" == restoreFocusKey } }
     }
 
     if (status == "loading") {
@@ -85,46 +103,163 @@ fun HomeScreen(
                 text = "Failed to load. Check network connection.",
                 color = LumenColors.Muted,
                 fontFamily = LumenType.SfProRounded,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
         }
         return
     }
 
+    // Restore focus onto the last focused poster when returning from Details,
+    // or seed onto Hero on initial launch / when returning from top-level tabs.
+    LaunchedEffect(status) {
+        if (status == "ready") {
+            runCatching {
+                if (hasRestorableCard) {
+                    restoreCardFocusRequester.requestFocus()
+                } else {
+                    heroFocusRequester.requestFocus()
+                }
+            }
+        }
+    }
+
+    // Use a regular scrollable Column instead of LazyColumn: there are only 4
+    // rails, so pre-composing all 4 once eliminates mid-scroll subcomposition
+    // spikes and keeps rail-to-rail vertical gliding locked at 60fps.
     CompositionLocalProvider(LocalBringIntoViewSpec provides verticalPivot) {
-        LazyColumn(
-            state = listState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(LumenColors.Background),
-            contentPadding = PaddingValues(bottom = 64.dp),
+                .background(LumenColors.Background)
+                .verticalScroll(scrollState)
+                .padding(bottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(LumenDimens.RailSpacing),
         ) {
-            item(key = "hero-header") {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Hero(media = featured.getOrNull(heroIndex))
-                    // Unpinned TopNav scrolls away naturally with the Hero.
-                    TopNav(
-                        current = NavTab.HOME,
-                        onSelectTab = onSelectTab,
-                        onNavFocusChanged = { focused ->
-                            if (focused) {
-                                scope.launch { listState.animateScrollToItem(0) }
-                            }
-                        },
+            HeroHeader(
+                visible = visible,
+                featured = featured,
+                heroFocusRequester = heroFocusRequester,
+                topNavFocusRequester = topNavFocusRequester,
+                downFocusRequester = if (hasFirstCard) firstRailCardFocusRequester else null,
+                onHeroFocused = { onFocusKeyChanged("hero") },
+                onSelectMedia = onSelectMedia,
+                onSelectTab = onSelectTab,
+            )
+
+            rails.forEachIndexed { index, rail ->
+                val railScrollState = railScrollStates.getOrPut(rail.title) { ScrollState(0) }
+                key(rail.title) {
+                    Rail(
+                        rail = rail,
+                        onSelect = onSelectMedia,
+                        scrollState = railScrollState,
+                        firstCardFocusRequester = if (index == 0) firstRailCardFocusRequester else null,
+                        restoreFocusKey = restoreFocusKey,
+                        restoreFocusRequester = restoreCardFocusRequester,
+                        upFocusRequester = if (index == 0) heroFocusRequester else null,
+                        onCardFocused = onFocusKeyChanged,
                     )
                 }
             }
-
-            items(
-                items = rails,
-                key = { it.title },
-            ) { rail ->
-                Rail(
-                    rail = rail,
-                    onSelect = onSelectMedia,
-                )
-            }
         }
+    }
+}
+
+/**
+ * Isolated Hero + TopNav header so hero auto-rotation and manual Left/Right
+ * cycling never trigger recomposition on any of the poster rails below.
+ */
+@Composable
+private fun HeroHeader(
+    visible: Boolean,
+    featured: List<Media>,
+    heroFocusRequester: FocusRequester,
+    topNavFocusRequester: FocusRequester,
+    downFocusRequester: FocusRequester?,
+    onHeroFocused: () -> Unit,
+    onSelectMedia: (Media) -> Unit,
+    onSelectTab: (NavTab) -> Unit,
+) {
+    var heroIndex by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+
+    // Auto-rotate Hero every 10s while Home is visible (resets on manual cycle).
+    LaunchedEffect(visible, featured, heroIndex) {
+        if (!visible || featured.size < 2) return@LaunchedEffect
+        delay(HERO_ROTATE_MS)
+        heroIndex = (heroIndex + 1) % featured.size
+    }
+
+    // Prefetch adjacent hero backdrops so manual Left/Right and auto-rotate
+    // crossfade immediately without blank frames.
+    LaunchedEffect(featured, heroIndex) {
+        if (featured.size < 2) return@LaunchedEffect
+        val loader = context.imageLoader
+        val nextIdx = (heroIndex + 1) % featured.size
+        val prevIdx = (heroIndex - 1 + featured.size) % featured.size
+        listOf(nextIdx, prevIdx).forEach { idx ->
+            val url = TmdbApi.backdropUrl(featured[idx].backdropPath) ?: return@forEach
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .build(),
+            )
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Hero(media = featured.getOrNull(heroIndex))
+
+        // Unpinned TopNav scrolls away naturally with the Hero.
+        TopNav(
+            current = NavTab.HOME,
+            onSelectTab = onSelectTab,
+            firstPillFocusRequester = topNavFocusRequester,
+            downFocusRequester = heroFocusRequester,
+        )
+
+        // Invisible Hero focus target anchored at y = 248..420dp (exact match for
+        // verticalPivot = 0.46f on 540dp TV) so pressing Up from the first rail
+        // glides smoothly to scroll = 0 without slamming the top edge, and
+        // Left/Right cycles featured Hero slides 1:1 with the web UI.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(172.dp)
+                .focusRequester(heroFocusRequester)
+                .focusProperties {
+                    up = topNavFocusRequester
+                    if (downFocusRequester != null) down = downFocusRequester
+                }
+                .onFocusChanged { if (it.isFocused) onHeroFocused() }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val isRepeat = event.nativeKeyEvent.repeatCount > 0
+                    when (event.nativeKeyEvent.keyCode) {
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (!isRepeat && featured.size >= 2) {
+                                heroIndex = (heroIndex - 1 + featured.size) % featured.size
+                            }
+                            true
+                        }
+                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (!isRepeat && featured.size >= 2) {
+                                heroIndex = (heroIndex + 1) % featured.size
+                            }
+                            true
+                        }
+                        AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                        AndroidKeyEvent.KEYCODE_ENTER -> {
+                            if (!isRepeat) {
+                                featured.getOrNull(heroIndex)?.let(onSelectMedia)
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .focusable(),
+        )
     }
 }

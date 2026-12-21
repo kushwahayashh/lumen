@@ -1,6 +1,7 @@
 package com.lumen.tv.ui.screens
 
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.animateColorAsState
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,10 +43,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -93,12 +95,20 @@ import kotlin.math.abs
 
 private const val SINGLE_SKIP_MS = 10_000L
 private const val HOLD_SEEK_INTERVAL_MS = 110L
+private const val HOLD_SEEK_COMMIT_DEBOUNCE_MS = 220L
+private const val BUFFER_SHOW_DEBOUNCE_MS = 160L
 private const val MENU_REPEAT_INTERVAL_MS = 110L
 private const val STREAK_WINDOW_MS = 650L
 private const val TOAST_HIDE_MS = 850L
 private const val OSD_HIDE_MS = 3_500L
 
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val PlayerOsdScrim = Brush.verticalGradient(
+    0f to Color(0xC7000000),
+    0.25f to Color.Transparent,
+    0.66f to Color.Transparent,
+    1f to Color(0xE0000000),
+)
 
 private enum class PlayerFocus { SEEK, SUBTITLES, AUDIO }
 private enum class TrackMenuKind { SUBTITLES, AUDIO }
@@ -264,6 +274,9 @@ fun PlayerScreen(
     // Mutable refs for crisp D-pad handling without stale closures.
     var osdJob by remember { mutableStateOf<Job?>(null) }
     var toastJob by remember { mutableStateOf<Job?>(null) }
+    var bufferShowJob by remember { mutableStateOf<Job?>(null) }
+    var seekCommitJob by remember { mutableStateOf<Job?>(null) }
+    var hasRenderedFirstReady by remember(file.path) { mutableStateOf(false) }
     val seekState = remember {
         object {
             var dir = 0
@@ -271,9 +284,18 @@ fun PlayerScreen(
             var totalMs = 0L
             var lastAt = 0L
             var lastHoldAt = 0L
+            var pendingSeekMs: Long? = null
         }
     }
     var lastMenuKeyAt by remember { mutableLongStateOf(0L) }
+
+    fun flushPendingSeek() {
+        seekCommitJob?.cancel()
+        seekCommitJob = null
+        val target = seekState.pendingSeekMs ?: return
+        seekState.pendingSeekMs = null
+        exoPlayer.seekTo(target)
+    }
 
     fun showToast(label: String) {
         toastLabel = label
@@ -301,6 +323,7 @@ fun PlayerScreen(
     }
 
     fun togglePlayPause() {
+        flushPendingSeek()
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
             showToast("Paused")
@@ -333,15 +356,31 @@ fun PlayerScreen(
         seekState.lastAt = now
 
         val totalDur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
-        val prevPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val prevPos = (seekState.pendingSeekMs ?: exoPlayer.currentPosition).coerceAtLeast(0L)
         val rawNext = prevPos + dir * step
         val nextPos = if (totalDur > 0L) rawNext.coerceIn(0L, totalDur) else rawNext.coerceAtLeast(0L)
         val actualDelta = nextPos - prevPos
 
         if (actualDelta != 0L) {
-            exoPlayer.seekTo(nextPos)
             currentPosMs = nextPos
             seekState.totalMs += actualDelta
+            if (isRepeat) {
+                // During a hold, update the seekbar/toast at 60fps and commit ONE
+                // clean network seek right after the user stops holding.
+                seekState.pendingSeekMs = nextPos
+                seekCommitJob?.cancel()
+                seekCommitJob = scope.launch {
+                    delay(HOLD_SEEK_COMMIT_DEBOUNCE_MS)
+                    val target = seekState.pendingSeekMs ?: return@launch
+                    seekState.pendingSeekMs = null
+                    exoPlayer.seekTo(target)
+                }
+            } else {
+                seekCommitJob?.cancel()
+                seekCommitJob = null
+                seekState.pendingSeekMs = null
+                exoPlayer.seekTo(nextPos)
+            }
         }
 
         if (seekState.totalMs != 0L) {
@@ -386,6 +425,11 @@ fun PlayerScreen(
         revealOsd()
     }
 
+    // Grab D-pad focus immediately on mount so remote input works while stream URL resolves.
+    LaunchedEffect(Unit) {
+        runCatching { rootFocusRequester.requestFocus() }
+    }
+
     // Resolve Modal fast tunnel stream URL, resume from saved position, & play.
     LaunchedEffect(file.path) {
         isBuffering = true
@@ -406,6 +450,7 @@ fun PlayerScreen(
     DisposableEffect(lifecycleOwner, exoPlayer, file.path) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                flushPendingSeek()
                 exoPlayer.pause()
                 val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
                 WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
@@ -419,9 +464,36 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer, file.path) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
                 if (exoPlayer.duration > 0L) {
                     durationMs = exoPlayer.duration
+                }
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        hasRenderedFirstReady = true
+                        bufferShowJob?.cancel()
+                        isBuffering = false
+                    }
+                    Player.STATE_BUFFERING -> {
+                        if (!hasRenderedFirstReady) {
+                            isBuffering = true
+                        } else {
+                            // Debounce brief mid-stream buffer dips so the spinner
+                            // never flashes or pops halfway through a fade.
+                            bufferShowJob?.cancel()
+                            bufferShowJob = scope.launch {
+                                delay(BUFFER_SHOW_DEBOUNCE_MS)
+                                isBuffering = true
+                            }
+                        }
+                    }
+                    Player.STATE_IDLE -> {
+                        bufferShowJob?.cancel()
+                        isBuffering = true
+                    }
+                    Player.STATE_ENDED -> {
+                        bufferShowJob?.cancel()
+                        isBuffering = false
+                    }
                 }
             }
 
@@ -433,7 +505,10 @@ fun PlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 if (!retriedAfterError) {
                     retriedAfterError = true
-                    val resumeAt = exoPlayer.currentPosition.coerceAtLeast(currentPosMs)
+                    val resumeAt = (seekState.pendingSeekMs ?: exoPlayer.currentPosition)
+                        .coerceAtLeast(currentPosMs)
+                    seekState.pendingSeekMs = null
+                    seekCommitJob?.cancel()
                     isBuffering = true
                     showToast("Reconnecting…")
                     scope.launch {
@@ -452,6 +527,8 @@ fun PlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            flushPendingSeek()
+            bufferShowJob?.cancel()
             val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
             WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
             exoPlayer.removeListener(listener)
@@ -459,61 +536,47 @@ fun PlayerScreen(
         }
     }
 
-    // Poll playback position smoothly for the seekbar and checkpoint every 5s.
-    LaunchedEffect(exoPlayer, file.path) {
-        var ticks = 0
-        while (true) {
-            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val dur = exoPlayer.duration
-            if (dur > 0L) durationMs = dur
-            currentPosMs = pos
-            ticks += 1
-            if (ticks % 20 == 0 && durationMs > 0L) {
-                WatchProgressStore.save(context, file.path, pos, durationMs)
+    // Poll playback position at 4Hz ONLY while OSD is visible; save watch progress
+    // silently every 5s so fullscreen playback triggers zero UI recompositions.
+    LaunchedEffect(exoPlayer, file.path, osdVisible, openMenu) {
+        if (osdVisible || openMenu != null) {
+            while (true) {
+                val dur = exoPlayer.duration
+                if (dur > 0L) durationMs = dur
+                if (seekState.pendingSeekMs == null) {
+                    currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
+                delay(250L)
             }
-            delay(250L)
         }
     }
 
+    LaunchedEffect(exoPlayer, file.path) {
+        while (true) {
+            delay(5_000L)
+            val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+            if (dur > 0L) {
+                WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+            }
+        }
+    }
+
+    // TV Back button hierarchy: close track menu → hide controls → exit player.
     BackHandler {
-        if (openMenu != null) {
-            openMenu = null
-            revealOsd()
-        } else {
-            onClose()
+        when {
+            openMenu != null -> {
+                openMenu = null
+                revealOsd()
+            }
+            osdVisible -> {
+                hideOsdNow()
+            }
+            else -> {
+                flushPendingSeek()
+                onClose()
+            }
         }
     }
-
-    val osdAlpha by animateFloatAsState(
-        targetValue = if (osdVisible || openMenu != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 350, easing = EaseTv),
-        label = "osdAlpha",
-    )
-    val loaderAlpha by animateFloatAsState(
-        targetValue = if (isBuffering) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
-        label = "loaderAlpha",
-    )
-    val toastAlpha by animateFloatAsState(
-        targetValue = if (toastVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 200, easing = EaseTv),
-        label = "toastAlpha",
-    )
-
-    val rawFraction = if (durationMs > 0L) {
-        (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-    val smoothFraction by animateFloatAsState(
-        targetValue = rawFraction,
-        animationSpec = tween(durationMillis = 260, easing = EaseTv),
-        label = "seekProgress",
-    )
-
-    val trackHeight by animateDpAsState(
-        targetValue = if (focused == PlayerFocus.SEEK && openMenu == null) 7.dp else 4.dp,
-        animationSpec = tween(durationMillis = 180, easing = EaseTv),
-        label = "seekTrackHeight",
-    )
 
     Box(
         modifier = Modifier
@@ -555,11 +618,7 @@ fun PlayerScreen(
                             }
                             true
                         }
-                        AndroidKeyEvent.KEYCODE_BACK -> {
-                            openMenu = null
-                            revealOsd()
-                            true
-                        }
+                        AndroidKeyEvent.KEYCODE_BACK -> false
                         else -> true
                     }
                 }
@@ -693,154 +752,43 @@ fun PlayerScreen(
                 }
             },
     ) {
-        // Native Media3 video surface
+        // Native Media3 video surface (non-focusable so it never steals D-pad focus)
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
                     keepScreenOn = true
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Bare centered buffering spinner (no background container)
-        if (loaderAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .alpha(loaderAlpha),
-            ) {
-                LumenSpinner(size = 40.dp, strokeWidth = 3.2.dp)
-            }
-        }
+        // Isolated overlays so fade/clock/spinner animations never recompose PlayerView.
+        PlayerSpinnerOverlay(
+            visible = isBuffering,
+            modifier = Modifier.align(Alignment.Center),
+        )
 
-        // Bottom-center frosted feedback pill (above the seekbar)
-        if (toastAlpha > 0.01f && toastLabel.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp)
-                    .alpha(toastAlpha)
-                    .clip(CircleShape)
-                    .background(Color(0xCC18181A))
-                    .padding(horizontal = 20.dp, vertical = 9.dp),
-            ) {
-                Text(
-                    text = toastLabel,
-                    color = LumenColors.Text,
-                    fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                )
-            }
-        }
+        PlayerToastOverlay(
+            label = toastLabel,
+            visible = toastVisible,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 96.dp),
+        )
 
-        // Auto-hiding OSD overlay
-        if (osdAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(osdAlpha)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color(0xC7000000),
-                            0.25f to Color.Transparent,
-                            0.66f to Color.Transparent,
-                            1f to Color(0xE0000000),
-                        ),
-                    )
-                    .padding(
-                        start = LumenDimens.SafeX,
-                        end = LumenDimens.SafeX,
-                        top = 20.dp,
-                        bottom = 24.dp,
-                    ),
-            ) {
-                // Top-left filename in normal bold SF Pro Rounded
-                Text(
-                    text = prettyTitle(file.name),
-                    color = LumenColors.Text,
-                    fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth(0.75f),
-                )
-
-                // Bottom controls: Subtitles + Audio buttons above clean seekbar
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PlayerCircleButton(
-                            iconRes = R.drawable.ic_solar_subtitles,
-                            focused = focused == PlayerFocus.SUBTITLES || openMenu == TrackMenuKind.SUBTITLES,
-                        )
-                        PlayerCircleButton(
-                            iconRes = R.drawable.ic_solar_audio,
-                            focused = focused == PlayerFocus.AUDIO || openMenu == TrackMenuKind.AUDIO,
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // Clean rounded seekbar with no thumb dot
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(trackHeight)
-                                .clip(CircleShape)
-                                .background(
-                                    if (focused == PlayerFocus.SEEK && openMenu == null) {
-                                        Color.White.copy(alpha = 0.30f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.20f)
-                                    },
-                                ),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(smoothFraction)
-                                    .clip(CircleShape)
-                                    .background(LumenColors.Text),
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = formatClock(currentPosMs),
-                                color = LumenColors.Text.copy(alpha = 0.85f),
-                                fontFamily = LumenType.SfProRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                            )
-                            val remaining = (durationMs - currentPosMs).coerceAtLeast(0L)
-                            Text(
-                                text = "-${formatClock(remaining)}",
-                                color = LumenColors.Text.copy(alpha = 0.85f),
-                                fontFamily = LumenType.SfProRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        PlayerOsdOverlay(
+            visible = osdVisible || openMenu != null,
+            title = remember(file.name) { prettyTitle(file.name) },
+            focused = focused,
+            openMenu = openMenu,
+            currentPosMs = currentPosMs,
+            durationMs = durationMs,
+        )
 
         // Scrollable Subtitles / Audio track modal
         val activeMenu = openMenu
@@ -850,6 +798,211 @@ fun PlayerScreen(
                 title = if (activeMenu == TrackMenuKind.SUBTITLES) "Subtitles" else "Audio",
                 tracks = tracks,
                 focusedIndex = menuIndex,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSpinnerOverlay(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val alphaState = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        label = "loaderAlpha",
+    )
+    if (visible || alphaState.value > 0.01f) {
+        Box(
+            modifier = modifier.graphicsLayer { alpha = alphaState.value },
+        ) {
+            LumenSpinner(size = 40.dp, strokeWidth = 3.2.dp)
+        }
+    }
+}
+
+@Composable
+private fun PlayerToastOverlay(
+    label: String,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val alphaState = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = EaseTv),
+        label = "toastAlpha",
+    )
+    if ((visible || alphaState.value > 0.01f) && label.isNotEmpty()) {
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    val a = alphaState.value
+                    alpha = a
+                    translationY = (1f - a) * 6.dp.toPx()
+                }
+                .clip(CircleShape)
+                .background(LumenColors.PillBackground)
+                .padding(horizontal = 20.dp, vertical = 9.dp),
+        ) {
+            Text(
+                text = label,
+                color = LumenColors.Text,
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerOsdOverlay(
+    visible: Boolean,
+    title: String,
+    focused: PlayerFocus,
+    openMenu: TrackMenuKind?,
+    currentPosMs: Long,
+    durationMs: Long,
+) {
+    val osdAlphaState = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 320, easing = EaseTv),
+        label = "osdAlpha",
+    )
+
+    if (visible || osdAlphaState.value > 0.01f) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = osdAlphaState.value }
+                .background(PlayerOsdScrim)
+                .padding(
+                    start = LumenDimens.SafeX,
+                    end = LumenDimens.SafeX,
+                    top = 20.dp,
+                    bottom = 24.dp,
+                ),
+        ) {
+            // Top-left filename in bold SF Pro Rounded
+            Text(
+                text = title,
+                color = LumenColors.Text,
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth(0.75f),
+            )
+
+            // Bottom controls: Subtitles + Audio buttons above clean seekbar
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerCircleButton(
+                        iconRes = R.drawable.ic_solar_subtitles,
+                        focused = focused == PlayerFocus.SUBTITLES || openMenu == TrackMenuKind.SUBTITLES,
+                    )
+                    PlayerCircleButton(
+                        iconRes = R.drawable.ic_solar_audio,
+                        focused = focused == PlayerFocus.AUDIO || openMenu == TrackMenuKind.AUDIO,
+                    )
+                }
+
+                PlayerSeekBar(
+                    currentPosMs = currentPosMs,
+                    durationMs = durationMs,
+                    isFocused = focused == PlayerFocus.SEEK && openMenu == null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSeekBar(
+    currentPosMs: Long,
+    durationMs: Long,
+    isFocused: Boolean,
+) {
+    val rawFraction = if (durationMs > 0L) {
+        (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    val smoothFractionState = animateFloatAsState(
+        targetValue = rawFraction,
+        animationSpec = tween(durationMillis = 240, easing = EaseTv),
+        label = "seekProgress",
+    )
+    val trackHeightState = animateDpAsState(
+        targetValue = if (isFocused) 7.dp else 4.dp,
+        animationSpec = tween(durationMillis = 180, easing = EaseTv),
+        label = "seekTrackHeight",
+    )
+    val trackBgColor = if (isFocused) {
+        Color.White.copy(alpha = 0.30f)
+    } else {
+        Color.White.copy(alpha = 0.20f)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Draw-phase rounded seekbar (zero relayout/recomposition while progress glides)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(trackHeightState.value),
+            ) {
+                val r = size.height / 2f
+                val corner = CornerRadius(r, r)
+                drawRoundRect(
+                    color = trackBgColor,
+                    cornerRadius = corner,
+                )
+                val fillW = (size.width * smoothFractionState.value).coerceIn(0f, size.width)
+                if (fillW > 0f) {
+                    drawRoundRect(
+                        color = LumenColors.Text,
+                        size = Size(fillW, size.height),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatClock(currentPosMs),
+                color = LumenColors.Text.copy(alpha = 0.85f),
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+            )
+            val remaining = (durationMs - currentPosMs).coerceAtLeast(0L)
+            Text(
+                text = "-${formatClock(remaining)}",
+                color = LumenColors.Text.copy(alpha = 0.85f),
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
             )
         }
     }
@@ -921,7 +1074,7 @@ private fun TrackMenuModal(
                 .width(440.dp)
                 .heightIn(max = 360.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xDE18181A))
+                .background(LumenColors.PillBackground)
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -939,7 +1092,7 @@ private fun TrackMenuModal(
                     text = "No tracks available.",
                     color = LumenColors.Muted,
                     fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
                     modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                 )

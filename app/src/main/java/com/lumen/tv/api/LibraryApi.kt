@@ -1,5 +1,6 @@
 package com.lumen.tv.api
 
+import com.lumen.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -38,7 +39,7 @@ private data class DiscoveryResponse(
 )
 
 object LibraryApi {
-    const val DEFAULT_BASE = "https://your-modal-app.modal.run"
+    val DEFAULT_BASE: String = BuildConfig.LIBRARY_BASE_URL
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

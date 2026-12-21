@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +59,7 @@ fun DetailsScreen(
     val playFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(media.id) {
-        playFocusRequester.requestFocus()
+        runCatching { playFocusRequester.requestFocus() }
     }
 
     Box(
@@ -167,7 +166,7 @@ fun DetailsScreen(
                     text = media.overview,
                     color = LumenColors.TextOverview,
                     fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = LumenType.OverviewSize,
                     lineHeight = LumenType.OverviewLine,
                     maxLines = 5,
@@ -227,7 +226,6 @@ private fun ActionPill(
                 indication = null,
                 onClick = onClick,
             )
-            .focusable()
             .padding(start = 14.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
     ) {
         Row(

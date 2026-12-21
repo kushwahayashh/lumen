@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlin.math.abs
 
 /**
  * Smooth Android TV pivot BringIntoViewSpec.
@@ -25,7 +26,7 @@ fun rememberTvPivotSpec(
         @Deprecated("Overrides deprecated property for Compose 1.7 compatibility")
         override val scrollAnimationSpec: AnimationSpec<Float> = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = 220f,
         )
 
         override fun calculateScrollDistance(
@@ -39,7 +40,8 @@ fun rememberTvPivotSpec(
             } else {
                 0f
             }
-            return offset - targetOffset
+            val delta = offset - targetOffset
+            return if (abs(delta) < 1f) 0f else delta
         }
     }
 }

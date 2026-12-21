@@ -5,6 +5,29 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// Load local root `.env` for local builds; process environment variables (CI/GitHub Secrets)
+// always take precedence over `.env`.
+val dotenv: Map<String, String> = run {
+    val f = rootProject.file(".env")
+    if (!f.exists()) {
+        emptyMap()
+    } else {
+        f.readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+            .associate { line ->
+                val idx = line.indexOf('=')
+                line.substring(0, idx).trim() to line.substring(idx + 1).trim().trim('"', '\'')
+            }
+    }
+}
+
+fun env(key: String, default: String = ""): String =
+    System.getenv(key)?.takeIf { it.isNotBlank() } ?: dotenv[key] ?: default
+
+fun buildConfigString(value: String): String =
+    "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
 android {
     namespace = "com.lumen.tv"
     compileSdk = 35
@@ -15,14 +38,23 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        buildConfigField("String", "TMDB_API_KEY", buildConfigString(env("TMDB_API_KEY")))
+        buildConfigField("String", "TMDB_PROXY_URL", buildConfigString(env("TMDB_PROXY_URL")))
+        buildConfigField("String", "LIBRARY_BASE_URL", buildConfigString(env("LIBRARY_BASE_URL")))
+        buildConfigField("String", "UPDATE_APK_URL", buildConfigString(env("UPDATE_APK_URL")))
     }
 
     signingConfigs {
         create("release") {
-            storeFile = file("lumen-release.jks")
-            storePassword = "YOUR_KEYSTORE_PASSWORD"
-            keyAlias = "lumen"
-            keyPassword = "YOUR_KEYSTORE_PASSWORD"
+            val keystorePath = env("KEYSTORE_FILE", "lumen-release.jks")
+            val keystoreFile = file(keystorePath)
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = env("KEYSTORE_PASSWORD")
+                keyAlias = env("KEY_ALIAS")
+                keyPassword = env("KEY_PASSWORD")
+            }
         }
     }
 
@@ -48,6 +80,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

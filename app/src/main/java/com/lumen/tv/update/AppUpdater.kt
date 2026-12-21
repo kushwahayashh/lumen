@@ -3,6 +3,7 @@ package com.lumen.tv.update
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.lumen.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -16,8 +17,7 @@ import java.util.concurrent.TimeUnit
  * Android's system package installer via FileProvider.
  */
 object AppUpdater {
-    private const val APK_URL =
-        "https://github.com/kushwahayashh/lumen/releases/download/latest/Lumen.apk"
+    private val APK_URL = BuildConfig.UPDATE_APK_URL
     private const val FILE_NAME = "lumen-update.apk"
 
     private val client = OkHttpClient.Builder()

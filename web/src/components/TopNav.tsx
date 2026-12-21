@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useFocusable } from '../focus/FocusEngine'
 
@@ -21,6 +22,7 @@ function NavButton({ label, icon, active, onSelect }: NavButtonProps) {
     <button
       ref={ref}
       type="button"
+      onClick={onSelect}
       className={`topnav__pill${active ? ' topnav__pill--active' : ''}${
         focused ? ' topnav__pill--focused' : ''
       }`}
@@ -46,6 +48,26 @@ export function TopNav({
   onOpenSettings?: () => void
   solid?: boolean
 }) {
+  const [updateLabel, setUpdateLabel] = useState('Update')
+  const [updating, setUpdating] = useState(false)
+
+  const handleMockUpdate = () => {
+    if (updating) return
+    setUpdating(true)
+    setUpdateLabel('Updating…')
+    let pct = 0
+    const id = setInterval(() => {
+      pct += 25
+      if (pct <= 100) {
+        setUpdateLabel(`${pct}%`)
+      } else {
+        clearInterval(id)
+        setUpdateLabel('Update')
+        setUpdating(false)
+      }
+    }, 350)
+  }
+
   return (
     <header className={`topnav${solid ? ' topnav--solid' : ''}`}>
       <span className="topnav__brand" onClick={onGoHome}>
@@ -70,6 +92,12 @@ export function TopNav({
           icon="solar:settings-minimalistic-bold"
           active={current === 'settings'}
           onSelect={() => onOpenSettings?.()}
+        />
+        <NavButton
+          label={updateLabel}
+          icon="solar:map-arrow-down-bold"
+          active={false}
+          onSelect={handleMockUpdate}
         />
       </nav>
     </header>

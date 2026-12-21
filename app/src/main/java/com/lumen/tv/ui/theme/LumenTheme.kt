@@ -22,8 +22,8 @@ object LumenColors {
     val TextOverview = Color(0xFFD7DEE5)
     val Muted = Color(0xFF8B8B8B)
     val Focus = Color(0xFFFFFFFF)
-    val PillBackground = Color(0xB818181A) // rgba(24, 24, 26, 0.72)
-    val PillActiveBackground = Color(0xD9303034) // rgba(48, 48, 52, 0.85)
+    val PillBackground = Color(0xFF18181A)
+    val PillActiveBackground = Color(0xFF303034)
     val PillText = Color(0xFFF5F5F7)
 }
 
@@ -46,14 +46,15 @@ object LumenType {
         Font(R.font.sf_pro_rounded_bold, FontWeight.Bold),
     )
 
+    // Register only Normal (400) so Compose/Android applies synthetic bold when
+    // FontWeight.Bold is requested, matching CSS `font-weight: 700; font-synthesis: weight`.
     val InstrumentSerif = FontFamily(
         Font(R.font.instrument_serif_regular, FontWeight.Normal),
-        Font(R.font.instrument_serif_regular, FontWeight.Bold),
     )
 
     val WordmarkSize = 30.sp
-    val HeroTitleSize = 50.sp
-    val HeroTitleLine = 52.sp
+    val HeroTitleSize = 42.sp
+    val HeroTitleLine = 44.sp
     val RailTitleSize = 28.sp
     val FactsSize = 14.5.sp
     val OverviewSize = 14.sp

@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -52,6 +52,8 @@ fun TopNav(
     modifier: Modifier = Modifier,
     solid: Boolean = false,
     firstPillFocusRequester: FocusRequester? = null,
+    activePillFocusRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null,
     onNavFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val bgBrush = if (solid) {
@@ -90,11 +92,22 @@ fun TopNav(
                 iconRes = R.drawable.ic_solar_home,
                 active = current == NavTab.HOME,
                 onClick = { onSelectTab(NavTab.HOME) },
-                modifier = if (firstPillFocusRequester != null) {
-                    Modifier.focusRequester(firstPillFocusRequester)
-                } else {
-                    Modifier
-                },
+                modifier = Modifier
+                    .then(
+                        if (firstPillFocusRequester != null) {
+                            Modifier.focusRequester(firstPillFocusRequester)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(
+                        if (current == NavTab.HOME && activePillFocusRequester != null) {
+                            Modifier.focusRequester(activePillFocusRequester)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
             NavPill(
@@ -102,6 +115,12 @@ fun TopNav(
                 iconRes = R.drawable.ic_solar_library,
                 active = current == NavTab.LIBRARY,
                 onClick = { onSelectTab(NavTab.LIBRARY) },
+                modifier = if (current == NavTab.LIBRARY && activePillFocusRequester != null) {
+                    Modifier.focusRequester(activePillFocusRequester)
+                } else {
+                    Modifier
+                },
+                downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
             NavPill(
@@ -109,15 +128,25 @@ fun TopNav(
                 iconRes = R.drawable.ic_solar_settings,
                 active = current == NavTab.SETTINGS,
                 onClick = { onSelectTab(NavTab.SETTINGS) },
+                modifier = if (current == NavTab.SETTINGS && activePillFocusRequester != null) {
+                    Modifier.focusRequester(activePillFocusRequester)
+                } else {
+                    Modifier
+                },
+                downFocusRequester = downFocusRequester,
                 onFocusChanged = onNavFocusChanged,
             )
-            UpdateNavPill(onFocusChanged = onNavFocusChanged)
+            UpdateNavPill(
+                downFocusRequester = downFocusRequester,
+                onFocusChanged = onNavFocusChanged,
+            )
         }
     }
 }
 
 @Composable
 private fun UpdateNavPill(
+    downFocusRequester: FocusRequester? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -148,6 +177,7 @@ private fun UpdateNavPill(
                 }
             }
         },
+        downFocusRequester = downFocusRequester,
         onFocusChanged = onFocusChanged,
     )
 }
@@ -159,6 +189,7 @@ private fun NavPill(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    downFocusRequester: FocusRequester? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -175,6 +206,13 @@ private fun NavPill(
 
     Box(
         modifier = modifier
+            .then(
+                if (downFocusRequester != null) {
+                    Modifier.focusProperties { down = downFocusRequester }
+                } else {
+                    Modifier
+                },
+            )
             .clip(CircleShape)
             .background(bg)
             .onFocusChanged {
@@ -186,7 +224,6 @@ private fun NavPill(
                 indication = null,
                 onClick = onClick,
             )
-            .focusable()
             .padding(start = 13.dp, end = 17.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Row(

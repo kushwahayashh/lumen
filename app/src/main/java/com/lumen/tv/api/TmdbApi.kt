@@ -1,5 +1,7 @@
 package com.lumen.tv.api
 
+import androidx.compose.runtime.Immutable
+import com.lumen.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -13,6 +15,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.math.round
 
+@Immutable
 data class Media(
     val id: Int,
     val title: String,
@@ -24,6 +27,7 @@ data class Media(
     val mediaType: String, // "movie" | "tv"
 )
 
+@Immutable
 data class RailData(
     val title: String,
     val items: List<Media>,
@@ -49,9 +53,9 @@ private data class TmdbItem(
 )
 
 object TmdbApi {
-    private const val API_KEY = "YOUR_TMDB_API_KEY"
+    private val API_KEY = BuildConfig.TMDB_API_KEY
     private const val BASE = "https://api.themoviedb.org/3"
-    private const val PROXY = "https://your-worker.workers.dev/?destination="
+    private val PROXY = BuildConfig.TMDB_PROXY_URL
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -64,7 +68,7 @@ object TmdbApi {
         path?.let { "https://image.tmdb.org/t/p/w342$it" }
 
     fun backdropUrl(path: String?): String? =
-        path?.let { "https://image.tmdb.org/t/p/original$it" }
+        path?.let { "https://image.tmdb.org/t/p/w1280$it" }
 
     private fun normalize(item: TmdbItem, fallbackType: String): Media {
         val date = item.releaseDate ?: item.firstAirDate ?: ""
@@ -87,8 +91,12 @@ object TmdbApi {
     private suspend fun get(path: String): List<TmdbItem> = withContext(Dispatchers.IO) {
         val sep = if (path.contains("?")) "&" else "?"
         val targetUrl = "$BASE$path${sep}api_key=$API_KEY"
-        val encoded = URLEncoder.encode(targetUrl, "UTF-8")
-        val req = Request.Builder().url("$PROXY$encoded").build()
+        val requestUrl = if (PROXY.isNotBlank()) {
+            "$PROXY${URLEncoder.encode(targetUrl, "UTF-8")}"
+        } else {
+            targetUrl
+        }
+        val req = Request.Builder().url(requestUrl).build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) error("TMDB ${res.code} on $path")
             val body = res.body?.string() ?: "{}"

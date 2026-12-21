@@ -1,3 +1,8 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
 # Android / Gradle
 .gradle/
 **/build/
@@ -5,6 +10,7 @@ local.properties
 *.apk
 *.aab
 *.keystore
+*.jks
 
 # Web prototype
 web/node_modules/

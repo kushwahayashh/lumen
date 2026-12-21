@@ -9,8 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -19,7 +20,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lumen.tv.ui.theme.LumenColors
 
-/** Minimal ring spinner matching `.spinner` in the web UI. */
+/**
+ * Minimal ring spinner matching `.spinner` in the web UI.
+ *
+ * Insets the stroke by half its width so rounded caps never clip against
+ * offscreen alpha layers during fade-in/out, and reads the animated angle
+ * purely in draw phase with zero per-frame recompositions.
+ */
 @Composable
 fun LumenSpinner(
     modifier: Modifier = Modifier,
@@ -28,7 +35,7 @@ fun LumenSpinner(
     color: Color = LumenColors.Text,
 ) {
     val transition = rememberInfiniteTransition(label = "spinner")
-    val angle by transition.animateFloat(
+    val angleState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -39,17 +46,23 @@ fun LumenSpinner(
     )
 
     Canvas(modifier = modifier.size(size)) {
-        val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
+        val strokePx = strokeWidth.toPx()
+        val halfStroke = strokePx / 2f
+        val diameter = (this.size.minDimension - strokePx).coerceAtLeast(0f)
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
         drawCircle(
             color = color.copy(alpha = 0.2f),
+            radius = diameter / 2f,
             style = stroke,
         )
-        rotate(degrees = angle) {
+        rotate(degrees = angleState.value) {
             drawArc(
                 color = color,
                 startAngle = -90f,
                 sweepAngle = 95f,
                 useCenter = false,
+                topLeft = Offset(halfStroke, halfStroke),
+                size = Size(diameter, diameter),
                 style = stroke,
             )
         }
