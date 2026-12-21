@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -76,6 +78,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val activeNavFocusRequester = remember { FocusRequester() }
     val firstRowFocusRequester = remember { FocusRequester() }
     val verticalPivot = rememberTvPivotSpec(parentFraction = 0.32f, childFraction = 0f)
 
@@ -91,20 +94,14 @@ fun SettingsScreen(
 
     // Clear Cache state
     var cacheCleared by remember { mutableStateOf(false) }
-    var cacheSizeLabel by remember { mutableStateOf("...") }
+    var cacheBytes by remember { mutableLongStateOf(-1L) }
 
     LaunchedEffect(Unit) {
         runCatching { firstRowFocusRequester.requestFocus() }
     }
 
     LaunchedEffect(Unit) {
-        val bytes = withContext(Dispatchers.IO) { dirSizeBytes(context.cacheDir) }
-        if (bytes <= 0L) {
-            cacheSizeLabel = "0 B"
-            cacheCleared = true
-        } else {
-            cacheSizeLabel = formatBytes(bytes)
-        }
+        cacheBytes = withContext(Dispatchers.IO) { dirSizeBytes(context.cacheDir) }
     }
 
     val handleUpdate = {
@@ -155,11 +152,11 @@ fun SettingsScreen(
     }
 
     val handleClearCache = {
-        if (!cacheCleared) {
+        if (!cacheCleared && cacheBytes > 0L) {
             scope.launch {
                 clearAppCache(context)
                 cacheCleared = true
-                cacheSizeLabel = "Cleared"
+                cacheBytes = 0L
             }
         }
     }
@@ -170,7 +167,11 @@ fun SettingsScreen(
         else -> "Clear"
     }
 
-    val clearCacheStatus = if (cacheCleared) "Cleared" else cacheSizeLabel
+    val clearCacheStatus = when {
+        cacheCleared -> "Cleared"
+        cacheBytes < 0L -> "..."
+        else -> formatBytes(cacheBytes)
+    }
 
     CompositionLocalProvider(LocalBringIntoViewSpec provides verticalPivot) {
         LazyColumn(
@@ -184,6 +185,7 @@ fun SettingsScreen(
                 TopNav(
                     current = NavTab.SETTINGS,
                     solid = true,
+                    activePillFocusRequester = activeNavFocusRequester,
                     downFocusRequester = firstRowFocusRequester,
                     onSelectTab = onSelectTab,
                 )
@@ -206,7 +208,9 @@ fun SettingsScreen(
                         status = updateStatus,
                         progress = if (updating) (updateProgress / 100f).coerceAtLeast(0.04f) else null,
                         onClick = handleUpdate,
-                        modifier = Modifier.focusRequester(firstRowFocusRequester),
+                        modifier = Modifier
+                            .focusRequester(firstRowFocusRequester)
+                            .focusProperties { up = activeNavFocusRequester },
                     )
                 }
             }

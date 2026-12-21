@@ -1,33 +1,50 @@
 package com.lumen.tv.ui.screens
 
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -41,10 +58,10 @@ import com.lumen.tv.api.Media
 import com.lumen.tv.api.RailData
 import com.lumen.tv.api.TmdbApi
 import com.lumen.tv.ui.components.Hero
-import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.Rail
 import com.lumen.tv.ui.components.TopNav
+import com.lumen.tv.ui.components.rememberSkeletonColor
 import com.lumen.tv.ui.components.rememberTvPivotSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
@@ -66,6 +83,7 @@ fun HomeScreen(
     onFocusKeyChanged: (String) -> Unit,
     onSelectMedia: (Media) -> Unit,
     onSelectTab: (NavTab) -> Unit,
+    onRetry: () -> Unit,
 ) {
     // Matches web UI's `scroll-padding-top: 360px` (~46% of viewport): focused
     // rails settle comfortably in the lower half instead of jumping to the top/center.
@@ -81,30 +99,161 @@ fun HomeScreen(
     }
 
     if (status == "loading") {
-        Box(
+        val skelColor by rememberSkeletonColor()
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(LumenColors.Background),
-            contentAlignment = Alignment.Center,
+            verticalArrangement = Arrangement.spacedBy(LumenDimens.RailSpacing),
         ) {
-            LumenSpinner(size = 38.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LumenDimens.HeroHeight)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xFF121212),
+                            0.96f to LumenColors.Background,
+                        ),
+                    ),
+            ) {
+                TopNav(
+                    current = NavTab.HOME,
+                    onSelectTab = onSelectTab,
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = LumenDimens.SafeX, bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(260.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(skelColor),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(380.dp)
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(skelColor),
+                    )
+                }
+            }
+
+            repeat(2) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = LumenDimens.SafeX),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(150.dp)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(skelColor),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(LumenDimens.RailGap),
+                    ) {
+                        repeat(8) {
+                            Box(
+                                modifier = Modifier
+                                    .width(LumenDimens.PosterWidth)
+                                    .height(LumenDimens.PosterHeight)
+                                    .clip(RoundedCornerShape(LumenDimens.CardRadius))
+                                    .background(skelColor),
+                            )
+                        }
+                    }
+                }
+            }
         }
         return
     }
 
     if (status == "error") {
+        val retryFocusRequester = remember { FocusRequester() }
+        val errorNavFocusRequester = remember { FocusRequester() }
+        var retryFocused by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            runCatching { retryFocusRequester.requestFocus() }
+        }
+
+        val retryScale by animateFloatAsState(
+            targetValue = if (retryFocused) 1.07f else 1f,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+            label = "retryScale",
+        )
+        val retryBg by animateColorAsState(
+            targetValue = if (retryFocused) LumenColors.Focus else LumenColors.PillBackground,
+            animationSpec = tween(220, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+            label = "retryBg",
+        )
+        val retryFg by animateColorAsState(
+            targetValue = if (retryFocused) LumenColors.Background else LumenColors.PillText,
+            animationSpec = tween(220, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+            label = "retryFg",
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(LumenColors.Background),
-            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = "Failed to load. Check network connection.",
-                color = LumenColors.Muted,
-                fontFamily = LumenType.SfProRounded,
-                fontWeight = FontWeight.Bold,
+            TopNav(
+                current = NavTab.HOME,
+                solid = true,
+                activePillFocusRequester = errorNavFocusRequester,
+                downFocusRequester = retryFocusRequester,
+                onSelectTab = onSelectTab,
             )
+
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Failed to load. Check network connection.",
+                    color = LumenColors.Muted,
+                    fontFamily = LumenType.SfProRounded,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .focusRequester(retryFocusRequester)
+                        .focusProperties { up = errorNavFocusRequester }
+                        .onFocusChanged { retryFocused = it.isFocused }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onRetry,
+                        )
+                        .graphicsLayer {
+                            scaleX = retryScale
+                            scaleY = retryScale
+                            shape = CircleShape
+                            clip = true
+                        }
+                        .background(retryBg, CircleShape)
+                        .padding(horizontal = 22.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        text = "Retry",
+                        color = retryFg,
+                        fontFamily = LumenType.SfProRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = LumenType.PillSize,
+                    )
+                }
+            }
         }
         return
     }

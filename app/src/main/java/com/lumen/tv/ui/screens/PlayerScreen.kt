@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -228,6 +229,13 @@ private fun extractTrackOptions(
     return list
 }
 
+private val playerOkHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .build()
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -240,15 +248,8 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     var retriedAfterError by remember(file.path) { mutableStateOf(false) }
 
-    val okHttpClient = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .build()
-    }
-
     val exoPlayer = remember(context) {
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+        val dataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
@@ -302,6 +303,12 @@ fun PlayerScreen(
         exoPlayer.seekTo(target)
     }
 
+    fun saveProgressNow() {
+        flushPendingSeek()
+        val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+        WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+    }
+
     fun showToast(label: String) {
         toastLabel = label
         toastVisible = true
@@ -340,6 +347,7 @@ fun PlayerScreen(
     }
 
     fun seekStep(dir: Int, isRepeat: Boolean, keepOsdOpen: Boolean) {
+        if (!hasRenderedFirstReady && exoPlayer.duration <= 0L) return
         val now = System.currentTimeMillis()
         if (isRepeat && now - seekState.lastHoldAt < HOLD_SEEK_INTERVAL_MS) return
 
@@ -577,7 +585,7 @@ fun PlayerScreen(
                 hideOsdNow()
             }
             else -> {
-                flushPendingSeek()
+                saveProgressNow()
                 onClose()
             }
         }
@@ -768,7 +776,7 @@ fun PlayerScreen(
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     subtitleView?.apply {
-                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.ibm_plex_mono_regular)
+                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.sf_pro_rounded_regular)
                         setStyle(
                             CaptionStyleCompat(
                                 AndroidColor.WHITE,
@@ -1105,7 +1113,21 @@ private fun TrackMenuModal(
     LaunchedEffect(focusedIndex, tracks.size) {
         if (tracks.isEmpty()) return@LaunchedEffect
         val target = focusedIndex.coerceIn(0, tracks.lastIndex)
-        listState.animateScrollToItem(index = target)
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == target }
+        if (item == null) {
+            listState.animateScrollToItem(index = target)
+        } else {
+            val viewportStart = info.viewportStartOffset
+            val viewportEnd = info.viewportEndOffset
+            val itemStart = item.offset
+            val itemEnd = item.offset + item.size
+            if (itemStart < viewportStart) {
+                listState.animateScrollBy((itemStart - viewportStart - 8).toFloat())
+            } else if (itemEnd > viewportEnd) {
+                listState.animateScrollBy((itemEnd - viewportEnd + 8).toFloat())
+            }
+        }
     }
 
     Box(

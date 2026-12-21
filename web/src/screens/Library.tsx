@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useFocusable } from '../focus/FocusEngine'
 import { TopNav } from '../components/TopNav'
-import { Spinner } from '../components/Spinner'
 import {
   fetchLibrary,
   type LibraryFile,
   type LibraryItem,
   type LibraryListing,
 } from '../api/library'
+
+const SKELETON_ROWS = Array.from({ length: 8 })
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -68,8 +69,10 @@ export function Library({
 
 
       {status === 'loading' && (
-        <div className="library__msg library__msg--loader">
-          <Spinner />
+        <div className="lib-skel__list" aria-busy="true" aria-label="Loading">
+          {SKELETON_ROWS.map((_, i) => (
+            <div key={i} className="skeleton lib-skel__row" />
+          ))}
         </div>
       )}
       {status === 'error' && (

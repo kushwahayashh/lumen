@@ -75,6 +75,76 @@ body,
   }
 }
 
+/* ---------- Skeleton placeholders ---------- */
+.skeleton {
+  background: var(--surface);
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    background: #171717;
+  }
+  50% {
+    background: #232323;
+  }
+}
+.home-skel__hero {
+  position: relative;
+  height: 78vh;
+  width: 100%;
+  background: linear-gradient(180deg, #121212 0%, var(--bg) 96%);
+}
+.home-skel__hero-text {
+  position: absolute;
+  bottom: 48px;
+  left: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.home-skel__title {
+  width: min(320px, 40vw);
+  height: 42px;
+  border-radius: 8px;
+}
+.home-skel__line {
+  width: min(460px, 52vw);
+  height: 14px;
+  border-radius: 6px;
+}
+.home-skel__rail-title {
+  width: 180px;
+  height: 26px;
+  border-radius: 6px;
+  margin-bottom: 18px;
+}
+.home-skel__track {
+  display: flex;
+  gap: 16px;
+  overflow: hidden;
+}
+.home-skel__poster {
+  flex: 0 0 auto;
+  width: 158px;
+  height: 237px;
+  border-radius: var(--radius);
+}
+.lib-skel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.lib-skel__row {
+  height: 40px;
+  border-radius: 10px;
+}
+
 /* ---------- Home layout ---------- */
 .home {
   position: relative;
@@ -819,7 +889,7 @@ body,
   padding: 0.08em 0.3em;
   background: #000000;
   color: #ffffff;
-  font-family: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-family: 'SF Pro Rounded', 'SF Rounded', ui-rounded, system-ui, sans-serif;
   font-weight: 400;
   font-size: 3.2vh;
   line-height: 1.28;

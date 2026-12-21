@@ -66,18 +66,21 @@ private fun LumenApp() {
     var libraryPath by remember { mutableStateOf("/") }
     var playingFile by remember { mutableStateOf<LibraryItem?>(null) }
     var progressRefreshKey by remember { mutableIntStateOf(0) }
+    var homeRetryKey by remember { mutableIntStateOf(0) }
 
     // Cache TMDB Home data + vertical/horizontal scroll + last focused card across round-trips.
-    // Store lastHomeFocusKey in a plain array (not Compose State) so updating it on
-    // every D-pad move causes zero recompositions while still restoring focus on Back.
+    // Store last focus keys in plain arrays (not Compose State) so updating them on
+    // D-pad moves causes zero recompositions while still restoring focus on Back.
     var homeRails by remember { mutableStateOf<List<RailData>>(emptyList()) }
     var homeFeatured by remember { mutableStateOf<List<Media>>(emptyList()) }
     var homeStatus by remember { mutableStateOf("loading") }
     val homeScrollState = rememberScrollState()
     val homeRailScrollStates = remember { mutableMapOf<String, ScrollState>() }
     val lastHomeFocusKey = remember { arrayOf<String?>(null) }
+    val lastLibraryFocusPath = remember { arrayOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(homeRetryKey) {
+        homeStatus = "loading"
         try {
             val data = TmdbApi.fetchHomeRails()
             homeRails = data
@@ -103,8 +106,12 @@ private fun LumenApp() {
         { tab: NavTab ->
             selectedMedia = null
             playingFile = null
+            if (tab == NavTab.HOME) {
+                lastHomeFocusKey[0] = null
+            }
             if (tab == NavTab.LIBRARY) {
                 libraryPath = "/"
+                lastLibraryFocusPath[0] = null
             }
             activeTab = tab
         }
@@ -120,6 +127,7 @@ private fun LumenApp() {
             }
             selectedMedia != null -> selectedMedia = null
             activeTab == NavTab.LIBRARY && libraryPath != "/" -> {
+                lastLibraryFocusPath[0] = null
                 libraryPath = LibraryApi.parentOf(libraryPath)
             }
             else -> activeTab = NavTab.HOME
@@ -196,15 +204,23 @@ private fun LumenApp() {
                         onFocusKeyChanged = handleHomeFocusKey,
                         onSelectMedia = handleSelectMedia,
                         onSelectTab = handleTabSelect,
+                        onRetry = { homeRetryKey += 1 },
                     )
                 }
                 ScreenRoute.Library -> {
                     LibraryScreen(
                         path = libraryPath,
                         progressRefreshKey = progressRefreshKey,
+                        restoreFocusPath = lastLibraryFocusPath[0],
                         onSelectTab = handleTabSelect,
-                        onOpenFolder = { libraryPath = it },
-                        onPlayFile = { playingFile = it },
+                        onOpenFolder = {
+                            lastLibraryFocusPath[0] = null
+                            libraryPath = it
+                        },
+                        onPlayFile = {
+                            lastLibraryFocusPath[0] = it.path
+                            playingFile = it
+                        },
                     )
                 }
                 ScreenRoute.Settings -> {

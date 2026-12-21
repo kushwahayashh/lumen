@@ -35,10 +35,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -57,9 +59,9 @@ import com.lumen.tv.api.LibraryApi
 import com.lumen.tv.api.LibraryItem
 import com.lumen.tv.api.LibraryListing
 import com.lumen.tv.data.WatchProgressStore
-import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.TopNav
+import com.lumen.tv.ui.components.rememberSkeletonColor
 import com.lumen.tv.ui.components.rememberTvPivotSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
@@ -73,6 +75,7 @@ private val RowShape = RoundedCornerShape(8.dp)
 fun LibraryScreen(
     path: String,
     progressRefreshKey: Int,
+    restoreFocusPath: String? = null,
     onSelectTab: (NavTab) -> Unit,
     onOpenFolder: (String) -> Unit,
     onPlayFile: (LibraryItem) -> Unit,
@@ -82,11 +85,15 @@ fun LibraryScreen(
     var status by remember { mutableStateOf("loading") }
 
     val listState = rememberLazyListState()
+    val activeNavFocusRequester = remember { FocusRequester() }
     val crumbFocusRequester = remember { FocusRequester() }
+    val restoreFocusRequester = remember { FocusRequester() }
     val verticalPivot = rememberTvPivotSpec(parentFraction = 0.32f, childFraction = 0f)
 
     LaunchedEffect(Unit) {
-        runCatching { crumbFocusRequester.requestFocus() }
+        if (restoreFocusPath == null) {
+            runCatching { crumbFocusRequester.requestFocus() }
+        }
     }
 
     LaunchedEffect(path) {
@@ -100,7 +107,22 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(path, status) {
-        if (status == "ready" || status == "error") {
+        if (status == "ready") {
+            val items = listing?.items.orEmpty()
+            val restoreIdx = if (restoreFocusPath != null) {
+                items.indexOfFirst { it.path == restoreFocusPath }
+            } else {
+                -1
+            }
+            if (restoreIdx >= 0) {
+                // Ensure the target item is composed in LazyColumn before requesting focus.
+                listState.scrollToItem(restoreIdx + 2)
+                withFrameNanos { }
+                runCatching { restoreFocusRequester.requestFocus() }
+            } else {
+                runCatching { crumbFocusRequester.requestFocus() }
+            }
+        } else if (status == "error") {
             runCatching { crumbFocusRequester.requestFocus() }
         }
     }
@@ -117,6 +139,8 @@ fun LibraryScreen(
             TopNav(
                 current = NavTab.LIBRARY,
                 solid = true,
+                activePillFocusRequester = activeNavFocusRequester,
+                downFocusRequester = crumbFocusRequester,
                 onSelectTab = onSelectTab,
             )
         }
@@ -135,7 +159,9 @@ fun LibraryScreen(
                 BreadcrumbBar(
                     path = path,
                     onGoUp = { onOpenFolder(LibraryApi.parentOf(path)) },
-                    modifier = Modifier.focusRequester(crumbFocusRequester),
+                    modifier = Modifier
+                        .focusRequester(crumbFocusRequester)
+                        .focusProperties { up = activeNavFocusRequester },
                 )
             }
         }
@@ -143,13 +169,22 @@ fun LibraryScreen(
         when (status) {
             "loading" -> {
                 item(key = "library-loading") {
-                    Box(
+                    val skelColor by rememberSkeletonColor()
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp),
-                        contentAlignment = Alignment.Center,
+                            .padding(horizontal = LumenDimens.SafeX),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        LumenSpinner(size = 30.dp)
+                        repeat(8) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp)
+                                    .clip(RowShape)
+                                    .background(skelColor),
+                            )
+                        }
                     }
                 }
             }
@@ -214,6 +249,11 @@ fun LibraryScreen(
                                 onClick = {
                                     if (item.isFolder) onOpenFolder(item.path)
                                     else onPlayFile(item)
+                                },
+                                modifier = if (item.path == restoreFocusPath) {
+                                    Modifier.focusRequester(restoreFocusRequester)
+                                } else {
+                                    Modifier
                                 },
                             )
                         }
@@ -318,6 +358,7 @@ private fun LibraryRow(
     item: LibraryItem,
     progress: Float,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
 
@@ -339,7 +380,7 @@ private fun LibraryRow(
     } else null
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .clickable(

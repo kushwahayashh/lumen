@@ -53,7 +53,9 @@ object AppUpdater {
                                 val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                                 if (pct != lastPct) {
                                     lastPct = pct
-                                    onProgress(pct)
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(pct)
+                                    }
                                 }
                             }
                         }

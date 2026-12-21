@@ -3,9 +3,10 @@ import { fetchHomeRails, IMG, type Media, type Rail as RailData } from '../api/t
 import { Hero } from '../components/Hero'
 import { Rail } from '../components/Rail'
 import { TopNav } from '../components/TopNav'
-import { Spinner } from '../components/Spinner'
 
 const HERO_ROTATE_MS = 10000
+const SKELETON_POSTERS = Array.from({ length: 8 })
+const SKELETON_RAILS = [0, 1]
 
 export function Home({
   visible,
@@ -89,8 +90,31 @@ export function Home({
 
   if (status === 'loading') {
     return (
-      <div className="screen-msg screen-msg--loader">
-        <Spinner />
+      <div className="home" aria-busy="true" aria-label="Loading">
+        <TopNav
+          current="home"
+          onGoHome={() => {}}
+          onOpenLibrary={onOpenLibrary}
+          onOpenSettings={onOpenSettings}
+        />
+        <div className="home-skel__hero">
+          <div className="home-skel__hero-text">
+            <div className="skeleton home-skel__title" />
+            <div className="skeleton home-skel__line" />
+          </div>
+        </div>
+        <div className="home__rails">
+          {SKELETON_RAILS.map((r) => (
+            <div key={r}>
+              <div className="skeleton home-skel__rail-title" />
+              <div className="home-skel__track">
+                {SKELETON_POSTERS.map((_, i) => (
+                  <div key={i} className="skeleton home-skel__poster" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
