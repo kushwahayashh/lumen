@@ -767,7 +767,7 @@ fun PlayerScreen(
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     subtitleView?.apply {
-                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.sf_pro_rounded_bold)
+                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.sf_pro_rounded_semibold)
                         setStyle(
                             CaptionStyleCompat(
                                 AndroidColor.WHITE,
