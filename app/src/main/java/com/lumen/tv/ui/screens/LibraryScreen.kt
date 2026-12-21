@@ -169,7 +169,7 @@ fun LibraryScreen(
                             text = "Failed to load the library.",
                             color = LumenColors.Muted,
                             fontFamily = LumenType.SfProRounded,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                         )
                     }
@@ -189,7 +189,7 @@ fun LibraryScreen(
                                 text = "This folder is empty.",
                                 color = LumenColors.Muted,
                                 fontFamily = LumenType.SfProRounded,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                             )
                         }
@@ -296,7 +296,7 @@ private fun BreadcrumbBar(
                         text = "/",
                         color = sepFg,
                         fontFamily = LumenType.SfProRounded,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     )
                 }
@@ -304,7 +304,7 @@ private fun BreadcrumbBar(
                     text = label,
                     color = if (isLast) primaryFg else mutedFg,
                     fontFamily = LumenType.SfProRounded,
-                    fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

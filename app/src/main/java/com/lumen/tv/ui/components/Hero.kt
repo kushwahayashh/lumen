@@ -156,7 +156,7 @@ fun Hero(
                             text = current.overview,
                             color = LumenColors.TextOverview,
                             fontFamily = LumenType.SfProRounded,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Bold,
                             fontSize = LumenType.OverviewSize,
                             lineHeight = LumenType.OverviewLine,
                             maxLines = 3,

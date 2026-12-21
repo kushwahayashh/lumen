@@ -939,7 +939,7 @@ private fun TrackMenuModal(
                     text = "No tracks available.",
                     color = LumenColors.Muted,
                     fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
                     modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                 )

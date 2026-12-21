@@ -95,7 +95,7 @@ export function TopNav({
         />
         <NavButton
           label={updateLabel}
-          icon="solar:download-minimalistic-bold"
+          icon="solar:map-arrow-down-bold"
           active={false}
           onSelect={handleMockUpdate}
         />

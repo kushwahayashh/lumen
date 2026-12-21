@@ -167,7 +167,7 @@ fun DetailsScreen(
                     text = media.overview,
                     color = LumenColors.TextOverview,
                     fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = LumenType.OverviewSize,
                     lineHeight = LumenType.OverviewLine,
                     maxLines = 5,

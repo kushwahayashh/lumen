@@ -92,7 +92,7 @@ fun HomeScreen(
                 text = "Failed to load. Check network connection.",
                 color = LumenColors.Muted,
                 fontFamily = LumenType.SfProRounded,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
         }
         return

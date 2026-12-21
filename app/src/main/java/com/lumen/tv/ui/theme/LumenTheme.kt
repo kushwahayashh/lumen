@@ -46,9 +46,10 @@ object LumenType {
         Font(R.font.sf_pro_rounded_bold, FontWeight.Bold),
     )
 
+    // Register only Normal (400) so Compose/Android applies synthetic bold when
+    // FontWeight.Bold is requested, matching CSS `font-weight: 700; font-synthesis: weight`.
     val InstrumentSerif = FontFamily(
         Font(R.font.instrument_serif_regular, FontWeight.Normal),
-        Font(R.font.instrument_serif_regular, FontWeight.Bold),
     )
 
     val WordmarkSize = 30.sp
