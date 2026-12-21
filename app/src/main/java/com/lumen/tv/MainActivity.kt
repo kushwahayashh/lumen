@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +53,7 @@ private fun LumenApp() {
     var homeRails by remember { mutableStateOf<List<RailData>>(emptyList()) }
     var homeFeatured by remember { mutableStateOf<List<Media>>(emptyList()) }
     var homeStatus by remember { mutableStateOf("loading") }
-    val homeListState = rememberLazyListState()
+    val homeScrollState = rememberScrollState()
 
     LaunchedEffect(Unit) {
         try {
@@ -69,13 +69,19 @@ private fun LumenApp() {
         }
     }
 
-    val handleTabSelect: (NavTab) -> Unit = { tab ->
-        selectedMedia = null
-        playingFile = null
-        if (tab == NavTab.LIBRARY) {
-            libraryPath = "/"
+    val handleSelectMedia = remember {
+        { media: Media -> selectedMedia = media }
+    }
+
+    val handleTabSelect = remember {
+        { tab: NavTab ->
+            selectedMedia = null
+            playingFile = null
+            if (tab == NavTab.LIBRARY) {
+                libraryPath = "/"
+            }
+            activeTab = tab
         }
-        activeTab = tab
     }
 
     BackHandler(
@@ -122,8 +128,8 @@ private fun LumenApp() {
                     rails = homeRails,
                     featured = homeFeatured,
                     status = homeStatus,
-                    listState = homeListState,
-                    onSelectMedia = { selectedMedia = it },
+                    scrollState = homeScrollState,
+                    onSelectMedia = handleSelectMedia,
                     onSelectTab = handleTabSelect,
                 )
             }

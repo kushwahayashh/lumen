@@ -1,5 +1,6 @@
 package com.lumen.tv.api
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -13,6 +14,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.math.round
 
+@Immutable
 data class Media(
     val id: Int,
     val title: String,
@@ -24,6 +26,7 @@ data class Media(
     val mediaType: String, // "movie" | "tv"
 )
 
+@Immutable
 data class RailData(
     val title: String,
     val items: List<Media>,
@@ -64,7 +67,7 @@ object TmdbApi {
         path?.let { "https://image.tmdb.org/t/p/w342$it" }
 
     fun backdropUrl(path: String?): String? =
-        path?.let { "https://image.tmdb.org/t/p/original$it" }
+        path?.let { "https://image.tmdb.org/t/p/w1280$it" }
 
     private fun normalize(item: TmdbItem, fallbackType: String): Media {
         val date = item.releaseDate ?: item.firstAirDate ?: ""

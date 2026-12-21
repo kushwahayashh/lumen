@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
@@ -27,6 +28,7 @@ fun Rail(
     rail: RailData,
     onSelect: (Media) -> Unit,
     modifier: Modifier = Modifier,
+    upFocusRequester: FocusRequester? = null,
 ) {
     val rowPivot = rememberTvPivotSpec(parentFraction = 0.06f, childFraction = 0f)
 
@@ -53,7 +55,11 @@ fun Rail(
                     items = rail.items,
                     key = { "${it.mediaType}-${it.id}" },
                 ) { media ->
-                    PosterCard(media = media, onSelect = onSelect)
+                    PosterCard(
+                        media = media,
+                        onSelect = onSelect,
+                        upFocusRequester = upFocusRequester,
+                    )
                 }
             }
         }

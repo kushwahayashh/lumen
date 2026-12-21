@@ -26,7 +26,7 @@ fun rememberTvPivotSpec(
         @Deprecated("Overrides deprecated property for Compose 1.7 compatibility")
         override val scrollAnimationSpec: AnimationSpec<Float> = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = 220f,
         )
 
         override fun calculateScrollDistance(
