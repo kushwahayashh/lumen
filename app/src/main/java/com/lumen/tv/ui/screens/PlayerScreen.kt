@@ -1,11 +1,11 @@
 package com.lumen.tv.ui.screens
 
-import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.core.content.res.ResourcesCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,12 +81,12 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.lumen.tv.R
@@ -98,6 +99,8 @@ import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -293,6 +296,8 @@ fun PlayerScreen(
         mutableStateOf(listOf(TrackOption(id = "off", label = "Off", isSelected = false)))
     }
     var audioMuted by remember(file.path) { mutableStateOf(false) }
+    var subtitleLines by remember(file.path) { mutableStateOf<List<String>>(emptyList()) }
+    var hasBitmapSubtitles by remember(file.path) { mutableStateOf(false) }
 
     var osdVisible by remember { mutableStateOf(true) }
     var focused by remember { mutableStateOf(PlayerFocus.SEEK) }
@@ -487,17 +492,49 @@ fun PlayerScreen(
         revealOsd()
     }
 
+    // Build MediaItem with video stream URL + any sidecar subtitle tracks in the same folder.
+    suspend fun buildMediaItem(forceRefresh: Boolean = false): MediaItem = coroutineScope {
+        val videoUrlDeferred = async {
+            LibraryApi.resolveStreamUrl(file.path, forceRefresh = forceRefresh)
+        }
+        val sidecarsDeferred = async {
+            LibraryApi.fetchSidecarSubtitles(file.path)
+        }
+        val videoUrl = videoUrlDeferred.await()
+        val sidecars = sidecarsDeferred.await()
+
+        val subtitleConfigs = sidecars.mapIndexedNotNull { idx, sub ->
+            if (sub.path.isBlank()) return@mapIndexedNotNull null
+            val subUrl = LibraryApi.resolveStreamUrl(sub.path)
+            val builder = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
+                .setMimeType(sub.mimeType)
+                .setLabel(sub.label.ifBlank { sub.name })
+            if (!sub.language.isNullOrBlank()) {
+                builder.setLanguage(sub.language)
+            }
+            if (idx == 0) {
+                builder.setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            }
+            builder.build()
+        }
+
+        MediaItem.Builder()
+            .setUri(videoUrl)
+            .setSubtitleConfigurations(subtitleConfigs)
+            .build()
+    }
+
     // Grab D-pad focus immediately on mount so remote input works while stream URL resolves.
     LaunchedEffect(Unit) {
         runCatching { rootFocusRequester.requestFocus() }
     }
 
-    // Resolve Modal fast tunnel stream URL, resume from saved position, & play.
+    // Resolve Modal fast tunnel stream URL + sidecar subtitles, resume from saved position, & play.
     LaunchedEffect(file.path) {
         isBuffering = true
-        val url = LibraryApi.resolveStreamUrl(file.path)
+        val mediaItem = buildMediaItem(forceRefresh = false)
         val resumeMs = WatchProgressStore.getPositionMs(context, file.path)
-        exoPlayer.setMediaItem(MediaItem.fromUri(url))
+        exoPlayer.setMediaItem(mediaItem)
         if (resumeMs > 0L) {
             exoPlayer.seekTo(resumeMs)
             currentPosMs = resumeMs
@@ -565,6 +602,15 @@ fun PlayerScreen(
                 audioTracks = extractTrackOptions(tracks, C.TRACK_TYPE_AUDIO, includeOff = true)
             }
 
+            override fun onCues(cueGroup: CueGroup) {
+                subtitleLines = cueGroup.cues
+                    .mapNotNull { it.text?.toString() }
+                    .flatMap { it.lines() }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                hasBitmapSubtitles = cueGroup.cues.any { it.bitmap != null }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (consecutiveErrors < MAX_CONSECUTIVE_RETRIES) {
                     consecutiveErrors += 1
@@ -579,8 +625,8 @@ fun PlayerScreen(
                     retryJob = scope.launch {
                         delay(backoffMs)
                         LibraryApi.invalidateTunnelCache()
-                        val freshUrl = LibraryApi.resolveStreamUrl(file.path, forceRefresh = true)
-                        exoPlayer.setMediaItem(MediaItem.fromUri(freshUrl))
+                        val freshItem = buildMediaItem(forceRefresh = true)
+                        exoPlayer.setMediaItem(freshItem)
                         if (resumeAt > 0L) exoPlayer.seekTo(resumeAt)
                         exoPlayer.prepare()
                         exoPlayer.playWhenReady = true
@@ -850,25 +896,20 @@ fun PlayerScreen(
                     isFocusable = false
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    subtitleView?.apply {
-                        val subTypeface = ResourcesCompat.getFont(ctx, R.font.sf_pro_rounded_regular)
-                        setStyle(
-                            CaptionStyleCompat(
-                                AndroidColor.WHITE,
-                                AndroidColor.BLACK,
-                                AndroidColor.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_NONE,
-                                AndroidColor.TRANSPARENT,
-                                subTypeface,
-                            ),
-                        )
-                        setFractionalTextSize(0.032f)
-                        setApplyEmbeddedStyles(false)
-                        setApplyEmbeddedFontSizes(false)
-                    }
+                    // Text cues are rendered by PlayerSubtitleOverlay with proper
+                    // padding & rounded corners; keep SubtitleView only for bitmap cues.
+                    subtitleView?.visibility = View.GONE
                 }
             },
+            update = { pv ->
+                pv.subtitleView?.visibility = if (hasBitmapSubtitles) View.VISIBLE else View.GONE
+            },
             modifier = Modifier.fillMaxSize(),
+        )
+
+        PlayerSubtitleOverlay(
+            lines = subtitleLines,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
 
         // Isolated overlays so fade/clock/spinner animations never recompose PlayerView.
@@ -904,6 +945,38 @@ fun PlayerScreen(
                 tracks = tracks,
                 focusedIndex = menuIndex,
             )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSubtitleOverlay(
+    lines: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    if (lines.isEmpty()) return
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .padding(start = 64.dp, end = 64.dp, bottom = 36.dp),
+    ) {
+        for (line in lines) {
+            Box(
+                modifier = Modifier
+                    .background(Color(0xE6000000), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = line,
+                    color = Color.White,
+                    fontFamily = LumenType.SfProRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 25.sp,
+                    lineHeight = 31.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
