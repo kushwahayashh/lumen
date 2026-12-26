@@ -16,6 +16,10 @@ local.properties
 web/node_modules/
 web/dist/
 
+# Local-only backend & Cloudflare Worker proxy
+modalbackend/
+cf-proxy/
+
 # IDE / OS
 .idea/
 *.iml

@@ -39,7 +39,7 @@ fun Rail(
 ) {
     // 0.044f aligns focused cards cleanly with SafeX (42dp / 960dp) so scrolling
     // back to the first card decelerates smoothly right at scroll = 0.
-    val rowPivot = rememberTvPivotSpec(parentFraction = 0.044f, childFraction = 0f)
+    val rowPivot = rememberTvPivotSpec(parentFraction = 0.044f, childFraction = 0f, stiffness = 380f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(

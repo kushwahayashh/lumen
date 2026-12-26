@@ -21,12 +21,13 @@ import kotlin.math.abs
 fun rememberTvPivotSpec(
     parentFraction: Float = 0.24f,
     childFraction: Float = 0f,
-): BringIntoViewSpec = remember(parentFraction, childFraction) {
+    stiffness: Float = 220f,
+): BringIntoViewSpec = remember(parentFraction, childFraction, stiffness) {
     object : BringIntoViewSpec {
         @Deprecated("Overrides deprecated property for Compose 1.7 compatibility")
         override val scrollAnimationSpec: AnimationSpec<Float> = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 220f,
+            stiffness = stiffness,
         )
 
         override fun calculateScrollDistance(

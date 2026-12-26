@@ -30,9 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.lumen.tv.api.Media
 import com.lumen.tv.api.TmdbApi
 import com.lumen.tv.ui.theme.LumenBrushes
@@ -72,8 +76,21 @@ fun PosterCard(
         label = "posterDim",
     )
 
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val posterUrl = remember(media.posterPath) { TmdbApi.posterUrl(media.posterPath) }
+    val imageRequest = remember(posterUrl) {
+        posterUrl?.let { url ->
+            val wPx = with(density) { LumenDimens.PosterWidth.roundToPx() }
+            val hPx = with(density) { LumenDimens.PosterHeight.roundToPx() }
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(wPx, hPx)
+                .precision(Precision.INEXACT)
+                .build()
+        }
+    }
 
     // Keep focus/layout bounds fixed on the outer Box so visual scale and lift
     // never shift the focused node's BringIntoView rect and bump the parent scroll.
@@ -122,11 +139,8 @@ fun PosterCard(
                     scaleX = s
                     scaleY = s
                     translationY = -4f * progress
-                    shadowElevation = 18.dp.toPx() * progress
                     shape = PosterShape
                     clip = true
-                    ambientShadowColor = Color.Black
-                    spotShadowColor = Color.Black
                 }
                 .background(LumenColors.Surface)
                 .drawWithContent {
@@ -151,9 +165,9 @@ fun PosterCard(
                     }
                 },
         ) {
-            if (posterUrl != null) {
+            if (imageRequest != null) {
                 AsyncImage(
-                    model = posterUrl,
+                    model = imageRequest,
                     contentDescription = media.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

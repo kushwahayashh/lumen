@@ -5,27 +5,23 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -53,7 +50,6 @@ import coil.imageLoader
 import com.lumen.tv.data.WatchProgressStore
 import com.lumen.tv.ui.components.NavTab
 import com.lumen.tv.ui.components.TopNav
-import com.lumen.tv.ui.components.rememberTvPivotSpec
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
@@ -69,7 +65,7 @@ import java.util.Locale
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val RowShape = RoundedCornerShape(8.dp)
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalCoilApi::class)
+@OptIn(ExperimentalCoilApi::class)
 @Composable
 fun SettingsScreen(
     onSelectTab: (NavTab) -> Unit,
@@ -77,10 +73,9 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
     val activeNavFocusRequester = remember { FocusRequester() }
     val firstRowFocusRequester = remember { FocusRequester() }
-    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.32f, childFraction = 0f)
 
     // App Update state
     var updating by remember { mutableStateOf(false) }
@@ -173,89 +168,59 @@ fun SettingsScreen(
         else -> formatBytes(cacheBytes)
     }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides verticalPivot) {
-        LazyColumn(
-            state = listState,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LumenColors.Background)
+            .verticalScroll(scrollState)
+            .padding(bottom = 52.dp),
+    ) {
+        TopNav(
+            current = NavTab.SETTINGS,
+            solid = true,
+            activePillFocusRequester = activeNavFocusRequester,
+            downFocusRequester = firstRowFocusRequester,
+            onSelectTab = onSelectTab,
+        )
+
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(LumenColors.Background),
-            contentPadding = PaddingValues(bottom = 52.dp),
+                .fillMaxWidth()
+                .padding(
+                    start = LumenDimens.SafeX,
+                    end = LumenDimens.SafeX,
+                    top = 4.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            item(key = "settings-topnav") {
-                TopNav(
-                    current = NavTab.SETTINGS,
-                    solid = true,
-                    activePillFocusRequester = activeNavFocusRequester,
-                    downFocusRequester = firstRowFocusRequester,
-                    onSelectTab = onSelectTab,
-                )
-            }
+            SettingsRow(
+                title = "App Update",
+                description = "Download and install the latest Lumen build",
+                status = updateStatus,
+                progress = if (updating) (updateProgress / 100f).coerceAtLeast(0.04f) else null,
+                onClick = handleUpdate,
+                modifier = Modifier
+                    .focusRequester(firstRowFocusRequester)
+                    .focusProperties { up = activeNavFocusRequester },
+            )
 
-            item(key = "settings-update") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = LumenDimens.SafeX,
-                            end = LumenDimens.SafeX,
-                            top = 4.dp,
-                            bottom = 5.dp,
-                        ),
-                ) {
-                    SettingsRow(
-                        title = "App Update",
-                        description = "Download and install the latest Lumen build",
-                        status = updateStatus,
-                        progress = if (updating) (updateProgress / 100f).coerceAtLeast(0.04f) else null,
-                        onClick = handleUpdate,
-                        modifier = Modifier
-                            .focusRequester(firstRowFocusRequester)
-                            .focusProperties { up = activeNavFocusRequester },
-                    )
-                }
-            }
+            SettingsRow(
+                title = "Clear Watch Progress",
+                description = if (confirmClearProgress) {
+                    "Press again to remove all saved playback positions"
+                } else {
+                    "Remove saved playback positions from your library"
+                },
+                status = clearProgressStatus,
+                onClick = handleClearProgress,
+            )
 
-            item(key = "settings-clear-progress") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = LumenDimens.SafeX,
-                            end = LumenDimens.SafeX,
-                            bottom = 5.dp,
-                        ),
-                ) {
-                    SettingsRow(
-                        title = "Clear Watch Progress",
-                        description = if (confirmClearProgress) {
-                            "Press again to remove all saved playback positions"
-                        } else {
-                            "Remove saved playback positions from your library"
-                        },
-                        status = clearProgressStatus,
-                        onClick = handleClearProgress,
-                    )
-                }
-            }
-
-            item(key = "settings-clear-cache") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = LumenDimens.SafeX,
-                            end = LumenDimens.SafeX,
-                            bottom = 5.dp,
-                        ),
-                ) {
-                    SettingsRow(
-                        title = "Clear Cache",
-                        description = "Free up cached posters and artwork",
-                        status = clearCacheStatus,
-                        onClick = handleClearCache,
-                    )
-                }
-            }
+            SettingsRow(
+                title = "Clear Cache",
+                description = "Free up cached posters and artwork",
+                status = clearCacheStatus,
+                onClick = handleClearCache,
+            )
         }
     }
 }
@@ -273,12 +238,12 @@ private fun SettingsRow(
 
     val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.01f else 1f,
-        animationSpec = tween(200, easing = EaseTv),
+        animationSpec = tween(160, easing = EaseTv),
         label = "settingsRowScale",
     )
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (focused) LumenColors.RowFocus else LumenColors.Surface,
-        animationSpec = tween(180, easing = EaseTv),
+        animationSpec = tween(140, easing = EaseTv),
         label = "settingsRowBg",
     )
 
@@ -304,7 +269,7 @@ private fun SettingsRow(
                     scaleY = s
                 }
                 .clip(RowShape)
-                .background(bg),
+                .drawBehind { drawRect(bgState.value) },
         ) {
             Row(
                 modifier = Modifier

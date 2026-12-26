@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -221,21 +223,12 @@ private fun ActionPill(
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
         label = "actionPillIconScale",
     )
-    val focusAlphaState = animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
-        label = "actionPillFocusAlpha",
-    )
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (focused) LumenColors.Focus else LumenColors.PillBackground,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        animationSpec = tween(durationMillis = 180, easing = EaseTv),
         label = "actionPillBg",
     )
-    val fg by animateColorAsState(
-        targetValue = if (focused) LumenColors.Background else LumenColors.PillText,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
-        label = "actionPillFg",
-    )
+    val fg = if (focused) LumenColors.Background else LumenColors.PillText
 
     Box(
         modifier = modifier
@@ -253,13 +246,9 @@ private fun ActionPill(
                     val s = scaleState.value
                     scaleX = s
                     scaleY = s
-                    shadowElevation = 10.dp.toPx() * focusAlphaState.value
-                    shape = CircleShape
-                    clip = true
-                    ambientShadowColor = Color.Black
-                    spotShadowColor = Color.Black
                 }
-                .background(bg, CircleShape)
+                .clip(CircleShape)
+                .drawBehind { drawRect(bgState.value) }
                 .padding(start = 14.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
         ) {
             Row(

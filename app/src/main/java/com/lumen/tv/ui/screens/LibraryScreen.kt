@@ -88,8 +88,9 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    var listing by remember { mutableStateOf<LibraryListing?>(null) }
-    var status by remember { mutableStateOf("loading") }
+    val initialCached = remember(path) { LibraryApi.getCached(path) }
+    var listing by remember { mutableStateOf(initialCached) }
+    var status by remember { mutableStateOf(if (initialCached != null) "ready" else "loading") }
 
     val scrollState = rememberScrollState()
     val listState = rememberLazyListState()
@@ -115,13 +116,21 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(path) {
-        status = "loading"
+        val cached = LibraryApi.getCached(path)
+        if (cached != null) {
+            listing = cached
+            status = "ready"
+        } else {
+            listing = null
+            status = "loading"
+        }
         scrollState.scrollTo(0)
         try {
-            listing = LibraryApi.fetchLibrary(path)
+            val fresh = LibraryApi.fetchLibrary(path)
+            if (fresh != listing) listing = fresh
             status = "ready"
         } catch (_: Exception) {
-            status = "error"
+            if (listing == null) status = "error"
         }
     }
 
@@ -243,7 +252,7 @@ fun LibraryScreen(
 
                 when (status) {
                     "loading" -> {
-                        val skelColor by rememberSkeletonColor()
+                        val skelColorState = rememberSkeletonColor()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -256,7 +265,7 @@ fun LibraryScreen(
                                         .fillMaxWidth()
                                         .height(38.dp)
                                         .clip(RowShape)
-                                        .background(skelColor),
+                                        .drawBehind { drawRect(skelColorState.value) },
                                 )
                             }
                         }

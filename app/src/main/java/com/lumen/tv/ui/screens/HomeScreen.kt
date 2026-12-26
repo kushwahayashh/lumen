@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -87,7 +88,7 @@ fun HomeScreen(
 ) {
     // Matches web UI's `scroll-padding-top: 360px` (~46% of viewport): focused
     // rails settle comfortably in the lower half instead of jumping to the top/center.
-    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.46f, childFraction = 0f)
+    val verticalPivot = rememberTvPivotSpec(parentFraction = 0.46f, childFraction = 0f, stiffness = 320f)
     val heroFocusRequester = remember { FocusRequester() }
     val topNavFocusRequester = remember { FocusRequester() }
     val firstRailCardFocusRequester = remember { FocusRequester() }
@@ -99,7 +100,7 @@ fun HomeScreen(
     }
 
     if (status == "loading") {
-        val skelColor by rememberSkeletonColor()
+        val skelColorState = rememberSkeletonColor()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -132,14 +133,14 @@ fun HomeScreen(
                             .width(260.dp)
                             .height(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(skelColor),
+                            .drawBehind { drawRect(skelColorState.value) },
                     )
                     Box(
                         modifier = Modifier
                             .width(380.dp)
                             .height(12.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(skelColor),
+                            .drawBehind { drawRect(skelColorState.value) },
                     )
                 }
             }
@@ -156,7 +157,7 @@ fun HomeScreen(
                             .width(150.dp)
                             .height(22.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(skelColor),
+                            .drawBehind { drawRect(skelColorState.value) },
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(LumenDimens.RailGap),
@@ -167,7 +168,7 @@ fun HomeScreen(
                                     .width(LumenDimens.PosterWidth)
                                     .height(LumenDimens.PosterHeight)
                                     .clip(RoundedCornerShape(LumenDimens.CardRadius))
-                                    .background(skelColor),
+                                    .drawBehind { drawRect(skelColorState.value) },
                             )
                         }
                     }
@@ -186,21 +187,17 @@ fun HomeScreen(
             runCatching { retryFocusRequester.requestFocus() }
         }
 
-        val retryScale by animateFloatAsState(
+        val retryScaleState = animateFloatAsState(
             targetValue = if (retryFocused) 1.07f else 1f,
             animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
             label = "retryScale",
         )
-        val retryBg by animateColorAsState(
+        val retryBgState = animateColorAsState(
             targetValue = if (retryFocused) LumenColors.Focus else LumenColors.PillBackground,
-            animationSpec = tween(220, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+            animationSpec = tween(180, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
             label = "retryBg",
         )
-        val retryFg by animateColorAsState(
-            targetValue = if (retryFocused) LumenColors.Background else LumenColors.PillText,
-            animationSpec = tween(220, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
-            label = "retryFg",
-        )
+        val retryFg = if (retryFocused) LumenColors.Background else LumenColors.PillText
 
         Box(
             modifier = Modifier
@@ -237,12 +234,12 @@ fun HomeScreen(
                             onClick = onRetry,
                         )
                         .graphicsLayer {
-                            scaleX = retryScale
-                            scaleY = retryScale
-                            shape = CircleShape
-                            clip = true
+                            val s = retryScaleState.value
+                            scaleX = s
+                            scaleY = s
                         }
-                        .background(retryBg, CircleShape)
+                        .clip(CircleShape)
+                        .drawBehind { drawRect(retryBgState.value) }
                         .padding(horizontal = 22.dp, vertical = 9.dp),
                 ) {
                     Text(

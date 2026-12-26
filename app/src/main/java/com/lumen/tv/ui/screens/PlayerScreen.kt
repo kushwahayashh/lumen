@@ -38,19 +38,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -78,6 +82,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
@@ -87,6 +92,7 @@ import com.lumen.tv.R
 import com.lumen.tv.api.LibraryApi
 import com.lumen.tv.api.LibraryItem
 import com.lumen.tv.data.WatchProgressStore
+import com.lumen.tv.player.ChunkedRangeDataSource
 import com.lumen.tv.ui.components.LumenSpinner
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
@@ -101,12 +107,15 @@ import kotlin.math.abs
 
 private const val SINGLE_SKIP_MS = 10_000L
 private const val HOLD_SEEK_INTERVAL_MS = 110L
-private const val HOLD_SEEK_COMMIT_DEBOUNCE_MS = 220L
+private const val SEEK_HOLD_SAFETY_COMMIT_MS = 750L
+private const val SEEK_HOLD_RELEASE_COMMIT_MS = 180L
+private const val SEEK_TAP_COMMIT_DEBOUNCE_MS = 350L
 private const val BUFFER_SHOW_DEBOUNCE_MS = 160L
 private const val MENU_REPEAT_INTERVAL_MS = 110L
 private const val STREAK_WINDOW_MS = 650L
 private const val TOAST_HIDE_MS = 850L
 private const val OSD_HIDE_MS = 3_500L
+private const val MAX_CONSECUTIVE_RETRIES = 5
 
 private val EaseTv = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val PlayerOsdScrim = Brush.verticalGradient(
@@ -232,7 +241,8 @@ private fun extractTrackOptions(
 private val playerOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 }
 
@@ -246,12 +256,24 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val rootFocusRequester = remember { FocusRequester() }
-    var retriedAfterError by remember(file.path) { mutableStateOf(false) }
+    var consecutiveErrors by remember(file.path) { mutableIntStateOf(0) }
+    var retryJob by remember { mutableStateOf<Job?>(null) }
 
     val exoPlayer = remember(context) {
-        val dataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
+        val dataSourceFactory = ChunkedRangeDataSource.Factory(
+            OkHttpDataSource.Factory(playerOkHttpClient),
+        )
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 90_000,
+                /* bufferForPlaybackMs = */ 2_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 4_000,
+            )
+            .build()
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
             .build()
             .apply {
                 playWhenReady = true
@@ -293,6 +315,7 @@ fun PlayerScreen(
             var totalMs = 0L
             var lastAt = 0L
             var lastHoldAt = 0L
+            var holding = false
             var pendingSeekMs: Long? = null
         }
     }
@@ -301,9 +324,21 @@ fun PlayerScreen(
     fun flushPendingSeek() {
         seekCommitJob?.cancel()
         seekCommitJob = null
+        seekState.holding = false
         val target = seekState.pendingSeekMs ?: return
         seekState.pendingSeekMs = null
         exoPlayer.seekTo(target)
+    }
+
+    fun scheduleSeekCommit(delayMs: Long) {
+        seekCommitJob?.cancel()
+        seekCommitJob = scope.launch {
+            delay(delayMs)
+            val target = seekState.pendingSeekMs ?: return@launch
+            seekState.pendingSeekMs = null
+            seekState.holding = false
+            exoPlayer.seekTo(target)
+        }
     }
 
     fun saveProgressNow() {
@@ -352,7 +387,13 @@ fun PlayerScreen(
     fun seekStep(dir: Int, isRepeat: Boolean, keepOsdOpen: Boolean) {
         if (!hasRenderedFirstReady && exoPlayer.duration <= 0L) return
         val now = System.currentTimeMillis()
-        if (isRepeat && now - seekState.lastHoldAt < HOLD_SEEK_INTERVAL_MS) return
+        seekState.holding = true
+        if (isRepeat && now - seekState.lastHoldAt < HOLD_SEEK_INTERVAL_MS) {
+            if (seekState.pendingSeekMs != null) {
+                scheduleSeekCommit(SEEK_HOLD_SAFETY_COMMIT_MS)
+            }
+            return
+        }
 
         val continuing = seekState.dir == dir && now - seekState.lastAt <= STREAK_WINDOW_MS
         if (!continuing) {
@@ -380,23 +421,12 @@ fun PlayerScreen(
         if (actualDelta != 0L) {
             currentPosMs = nextPos
             seekState.totalMs += actualDelta
-            if (isRepeat) {
-                // During a hold, update the seekbar/toast at 60fps and commit ONE
-                // clean network seek right after the user stops holding.
-                seekState.pendingSeekMs = nextPos
-                seekCommitJob?.cancel()
-                seekCommitJob = scope.launch {
-                    delay(HOLD_SEEK_COMMIT_DEBOUNCE_MS)
-                    val target = seekState.pendingSeekMs ?: return@launch
-                    seekState.pendingSeekMs = null
-                    exoPlayer.seekTo(target)
-                }
-            } else {
-                seekCommitJob?.cancel()
-                seekCommitJob = null
-                seekState.pendingSeekMs = null
-                exoPlayer.seekTo(nextPos)
-            }
+            // Defer ExoPlayer seek until key release (or multi-tap pause) so
+            // starting a scrub or tapping rapidly never triggers a mid-scrub skip.
+            seekState.pendingSeekMs = nextPos
+            scheduleSeekCommit(SEEK_HOLD_SAFETY_COMMIT_MS)
+        } else if (seekState.pendingSeekMs != null) {
+            scheduleSeekCommit(SEEK_HOLD_SAFETY_COMMIT_MS)
         }
 
         if (seekState.totalMs != 0L) {
@@ -502,6 +532,7 @@ fun PlayerScreen(
                 when (playbackState) {
                     Player.STATE_READY -> {
                         hasRenderedFirstReady = true
+                        consecutiveErrors = 0
                         bufferShowJob?.cancel()
                         isBuffering = false
                     }
@@ -535,15 +566,18 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (!retriedAfterError) {
-                    retriedAfterError = true
+                if (consecutiveErrors < MAX_CONSECUTIVE_RETRIES) {
+                    consecutiveErrors += 1
+                    val backoffMs = (consecutiveErrors * 1_000L).coerceAtMost(4_000L)
                     val resumeAt = (seekState.pendingSeekMs ?: exoPlayer.currentPosition)
                         .coerceAtLeast(currentPosMs)
                     seekState.pendingSeekMs = null
                     seekCommitJob?.cancel()
+                    retryJob?.cancel()
                     isBuffering = true
                     showToast("Reconnecting…")
-                    scope.launch {
+                    retryJob = scope.launch {
+                        delay(backoffMs)
                         LibraryApi.invalidateTunnelCache()
                         val freshUrl = LibraryApi.resolveStreamUrl(file.path, forceRefresh = true)
                         exoPlayer.setMediaItem(MediaItem.fromUri(freshUrl))
@@ -560,6 +594,7 @@ fun PlayerScreen(
         exoPlayer.addListener(listener)
         onDispose {
             flushPendingSeek()
+            retryJob?.cancel()
             bufferShowJob?.cancel()
             val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
             WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
@@ -617,9 +652,30 @@ fun PlayerScreen(
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val native = keyEvent.nativeKeyEvent
                 val keyCode = native.keyCode
+
+                if (keyEvent.type == KeyEventType.KeyUp) {
+                    val isSeekKey = keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                        keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT ||
+                        keyCode == AndroidKeyEvent.KEYCODE_MEDIA_REWIND ||
+                        keyCode == AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                    if (isSeekKey && seekState.holding) {
+                        seekState.holding = false
+                        if (seekState.pendingSeekMs != null) {
+                            val commitDelay = if (seekState.holdCount > 0) {
+                                SEEK_HOLD_RELEASE_COMMIT_MS
+                            } else {
+                                SEEK_TAP_COMMIT_DEBOUNCE_MS
+                            }
+                            scheduleSeekCommit(commitDelay)
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val isRepeat = native.repeatCount > 0
 
                 val activeMenu = openMenu
@@ -835,8 +891,8 @@ fun PlayerScreen(
             title = remember(file.name) { prettyTitle(file.name) },
             focused = focused,
             openMenu = openMenu,
-            currentPosMs = currentPosMs,
-            durationMs = durationMs,
+            currentPosMsProvider = { currentPosMs },
+            durationMsProvider = { durationMs },
         )
 
         // Scrollable Subtitles / Audio track modal
@@ -862,7 +918,9 @@ private fun PlayerSpinnerOverlay(
         animationSpec = tween(durationMillis = 220, easing = EaseTv),
         label = "loaderAlpha",
     )
-    if (visible || alphaState.value > 0.01f) {
+    val currentVisible by rememberUpdatedState(visible)
+    val show by remember { derivedStateOf { currentVisible || alphaState.value > 0.01f } }
+    if (show) {
         Box(
             modifier = modifier.graphicsLayer { alpha = alphaState.value },
         ) {
@@ -882,7 +940,9 @@ private fun PlayerToastOverlay(
         animationSpec = tween(durationMillis = 200, easing = EaseTv),
         label = "toastAlpha",
     )
-    if ((visible || alphaState.value > 0.01f) && label.isNotEmpty()) {
+    val currentVisible by rememberUpdatedState(visible)
+    val show by remember { derivedStateOf { currentVisible || alphaState.value > 0.01f } }
+    if (show && label.isNotEmpty()) {
         Box(
             modifier = modifier
                 .graphicsLayer {
@@ -913,16 +973,18 @@ private fun PlayerOsdOverlay(
     title: String,
     focused: PlayerFocus,
     openMenu: TrackMenuKind?,
-    currentPosMs: Long,
-    durationMs: Long,
+    currentPosMsProvider: () -> Long,
+    durationMsProvider: () -> Long,
 ) {
     val osdAlphaState = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(durationMillis = 320, easing = EaseTv),
         label = "osdAlpha",
     )
+    val currentVisible by rememberUpdatedState(visible)
+    val show by remember { derivedStateOf { currentVisible || osdAlphaState.value > 0.01f } }
 
-    if (visible || osdAlphaState.value > 0.01f) {
+    if (show) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -971,8 +1033,8 @@ private fun PlayerOsdOverlay(
                 }
 
                 PlayerSeekBar(
-                    currentPosMs = currentPosMs,
-                    durationMs = durationMs,
+                    currentPosMsProvider = currentPosMsProvider,
+                    durationMsProvider = durationMsProvider,
                     isFocused = focused == PlayerFocus.SEEK && openMenu == null,
                 )
             }
@@ -982,10 +1044,12 @@ private fun PlayerOsdOverlay(
 
 @Composable
 private fun PlayerSeekBar(
-    currentPosMs: Long,
-    durationMs: Long,
+    currentPosMsProvider: () -> Long,
+    durationMsProvider: () -> Long,
     isFocused: Boolean,
 ) {
+    val currentPosMs = currentPosMsProvider()
+    val durationMs = durationMsProvider()
     val rawFraction = if (durationMs > 0L) {
         (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -1007,32 +1071,30 @@ private fun PlayerSeekBar(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Draw-phase rounded seekbar (zero relayout/recomposition while progress glides)
-        Box(
+        // Pure draw-phase rounded seekbar (zero relayout/recomposition while progress or height animates)
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(10.dp),
-            contentAlignment = Alignment.Center,
         ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(trackHeightState.value),
-            ) {
-                val r = size.height / 2f
-                val corner = CornerRadius(r, r)
+            val h = trackHeightState.value.toPx().coerceAtMost(size.height)
+            val top = (size.height - h) / 2f
+            val r = h / 2f
+            val corner = CornerRadius(r, r)
+            drawRoundRect(
+                color = trackBgColor,
+                topLeft = Offset(0f, top),
+                size = Size(size.width, h),
+                cornerRadius = corner,
+            )
+            val fillW = (size.width * smoothFractionState.value).coerceIn(0f, size.width)
+            if (fillW > 0f) {
                 drawRoundRect(
-                    color = trackBgColor,
+                    color = LumenColors.Text,
+                    topLeft = Offset(0f, top),
+                    size = Size(fillW, h),
                     cornerRadius = corner,
                 )
-                val fillW = (size.width * smoothFractionState.value).coerceIn(0f, size.width)
-                if (fillW > 0f) {
-                    drawRoundRect(
-                        color = LumenColors.Text,
-                        size = Size(fillW, size.height),
-                        cornerRadius = corner,
-                    )
-                }
             }
         }
 
@@ -1064,16 +1126,12 @@ private fun PlayerCircleButton(
     iconRes: Int,
     focused: Boolean,
 ) {
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = if (focused) LumenColors.Focus else LumenColors.PillBackground,
-        animationSpec = tween(200, easing = EaseTv),
+        animationSpec = tween(180, easing = EaseTv),
         label = "playerCircleBg",
     )
-    val fg by animateColorAsState(
-        targetValue = if (focused) LumenColors.Background else LumenColors.PillText,
-        animationSpec = tween(200, easing = EaseTv),
-        label = "playerCircleFg",
-    )
+    val fg = if (focused) LumenColors.Background else LumenColors.PillText
     val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.12f else 1f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
@@ -1084,11 +1142,6 @@ private fun PlayerCircleButton(
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
         label = "playerCircleIconScale",
     )
-    val focusAlphaState = animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(200, easing = EaseTv),
-        label = "playerCircleFocusAlpha",
-    )
 
     Box(
         modifier = Modifier
@@ -1097,13 +1150,9 @@ private fun PlayerCircleButton(
                 val s = scaleState.value
                 scaleX = s
                 scaleY = s
-                shadowElevation = 10.dp.toPx() * focusAlphaState.value
-                shape = CircleShape
-                clip = true
-                ambientShadowColor = Color.Black
-                spotShadowColor = Color.Black
             }
-            .background(bg, CircleShape),
+            .clip(CircleShape)
+            .drawBehind { drawRect(bgState.value) },
         contentAlignment = Alignment.Center,
     ) {
         Image(
@@ -1212,16 +1261,12 @@ private fun TrackMenuModal(
                             track.isSelected -> Color.White.copy(alpha = 0.15f)
                             else -> Color.White.copy(alpha = 0.08f)
                         }
-                        val rowBg by animateColorAsState(
+                        val rowBgState = animateColorAsState(
                             targetValue = targetBg,
-                            animationSpec = tween(160, easing = EaseTv),
+                            animationSpec = tween(140, easing = EaseTv),
                             label = "trackItemBg",
                         )
-                        val rowFg by animateColorAsState(
-                            targetValue = if (isFocused) LumenColors.Background else LumenColors.Text,
-                            animationSpec = tween(160, easing = EaseTv),
-                            label = "trackItemFg",
-                        )
+                        val rowFg = if (isFocused) LumenColors.Background else LumenColors.Text
                         val metaFg = if (isFocused) Color(0x9E090909) else LumenColors.Text.copy(alpha = 0.6f)
 
                         Row(
@@ -1234,7 +1279,7 @@ private fun TrackMenuModal(
                                     alpha = itemAlphaState.value
                                 }
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(rowBg)
+                                .drawBehind { drawRect(rowBgState.value) }
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,

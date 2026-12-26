@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -166,27 +168,17 @@ private fun NavPill(
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
         label = "pillIconScale",
     )
-    val focusAlphaState = animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
-        label = "pillFocusAlpha",
-    )
     val targetBg = when {
         focused -> LumenColors.Focus
         active -> LumenColors.PillActiveBackground
         else -> LumenColors.PillBackground
     }
-    val targetFg = if (focused) LumenColors.Background else LumenColors.PillText
+    val fg = if (focused) LumenColors.Background else LumenColors.PillText
 
-    val bg by animateColorAsState(
+    val bgState = animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
+        animationSpec = tween(durationMillis = 180, easing = EaseTv),
         label = "pillBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = targetFg,
-        animationSpec = tween(durationMillis = 220, easing = EaseTv),
-        label = "pillFg",
     )
 
     Box(
@@ -216,13 +208,9 @@ private fun NavPill(
                     val s = scaleState.value
                     scaleX = s
                     scaleY = s
-                    shadowElevation = 10.dp.toPx() * focusAlphaState.value
-                    shape = CircleShape
-                    clip = true
-                    ambientShadowColor = Color.Black
-                    spotShadowColor = Color.Black
                 }
-                .background(bg, CircleShape)
+                .clip(CircleShape)
+                .drawBehind { drawRect(bgState.value) }
                 .then(
                     if (iconOnly) {
                         Modifier.size(32.dp)

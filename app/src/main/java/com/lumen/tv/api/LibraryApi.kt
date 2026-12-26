@@ -1,5 +1,6 @@
 package com.lumen.tv.api
 
+import androidx.compose.runtime.Immutable
 import com.lumen.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8,8 +9,10 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+@Immutable
 @Serializable
 data class LibraryItem(
     val type: String, // "folder" | "file"
@@ -26,6 +29,7 @@ data class LibraryItem(
     val isFolder: Boolean get() = type == "folder"
 }
 
+@Immutable
 @Serializable
 data class LibraryListing(
     val path: String = "/",
@@ -51,11 +55,15 @@ object LibraryApi {
 
     private const val TUNNEL_TTL_MS = 5 * 60 * 1000L
 
+    private val listingCache = ConcurrentHashMap<String, LibraryListing>()
+
     @Volatile
     private var cachedTunnelBase: String? = null
 
     @Volatile
     private var cachedTunnelAtMs: Long = 0L
+
+    fun getCached(path: String): LibraryListing? = listingCache[path]
 
     fun invalidateTunnelCache() {
         cachedTunnelBase = null
@@ -73,7 +81,9 @@ object LibraryApi {
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) error("Library ${res.code} on $path")
             val body = res.body?.string() ?: "{}"
-            json.decodeFromString<LibraryListing>(body)
+            val parsed = json.decodeFromString<LibraryListing>(body)
+            listingCache[path] = parsed
+            parsed
         }
     }
 

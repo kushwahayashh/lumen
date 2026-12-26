@@ -9,7 +9,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -159,19 +158,8 @@ private fun LumenApp() {
                 }
             },
             transitionSpec = {
-                val involvesPlayer = targetState is ScreenRoute.Player || initialState is ScreenRoute.Player
-                if (involvesPlayer) {
-                    // Pure fade for Player so hardware SurfaceView never scales during transition.
-                    fadeIn(tween(durationMillis = 220, easing = EaseTv))
-                        .togetherWith(fadeOut(tween(durationMillis = 160, easing = EaseTv)))
-                } else {
-                    (fadeIn(tween(durationMillis = 240, easing = EaseTv)) +
-                        scaleIn(
-                            animationSpec = tween(durationMillis = 240, easing = EaseTv),
-                            initialScale = 0.985f,
-                        ))
-                        .togetherWith(fadeOut(tween(durationMillis = 180, easing = EaseTv)))
-                }
+                fadeIn(tween(durationMillis = 200, easing = EaseTv))
+                    .togetherWith(fadeOut(tween(durationMillis = 150, easing = EaseTv)))
             },
             label = "screenTransition",
         ) { route ->
