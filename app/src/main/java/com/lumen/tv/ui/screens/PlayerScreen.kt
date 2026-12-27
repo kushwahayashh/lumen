@@ -964,16 +964,16 @@ private fun PlayerSubtitleOverlay(
         for (line in lines) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xA6000000), RoundedCornerShape(5.dp))
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                    .background(Color(0x73000000), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
             ) {
                 Text(
                     text = line,
                     color = Color.White,
                     fontFamily = LumenType.SfProRounded,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 22.sp,
-                    lineHeight = 28.sp,
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
                     textAlign = TextAlign.Center,
                 )
             }
