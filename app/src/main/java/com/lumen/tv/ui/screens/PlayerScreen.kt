@@ -957,23 +957,23 @@ private fun PlayerSubtitleOverlay(
     if (lines.isEmpty()) return
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = modifier
             .padding(start = 64.dp, end = 64.dp, bottom = 36.dp),
     ) {
         for (line in lines) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xE6000000), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                    .background(Color(0xA6000000), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
             ) {
                 Text(
                     text = line,
                     color = Color.White,
                     fontFamily = LumenType.SfProRounded,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 25.sp,
-                    lineHeight = 31.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
                     textAlign = TextAlign.Center,
                 )
             }
