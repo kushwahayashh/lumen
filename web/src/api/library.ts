@@ -1,7 +1,7 @@
 /**
  * Library data layer.
  *
- * Talks to the AlexTV Library backend (FastAPI on Modal). The stable URL serves
+ * Talks to the Lumen Library backend (FastAPI on Modal). The stable URL serves
  * the full API directly, so listing hits `/list?path=` straight against it.
  */
 

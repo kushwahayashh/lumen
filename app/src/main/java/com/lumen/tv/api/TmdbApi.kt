@@ -1,5 +1,6 @@
 package com.lumen.tv.api
 
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.lumen.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -105,16 +106,33 @@ object TmdbApi {
     }
 
     suspend fun fetchHomeRails(): List<RailData> = coroutineScope {
-        val trending = async { get("/trending/all/week") }
-        val popularMovies = async { get("/movie/popular") }
-        val topRated = async { get("/movie/top_rated") }
-        val upcoming = async { get("/movie/upcoming") }
-
-        listOf(
-            RailData("Trending This Week", trending.await().map { normalize(it, "movie") }),
-            RailData("Popular Movies", popularMovies.await().map { normalize(it, "movie") }),
-            RailData("Top Rated", topRated.await().map { normalize(it, "movie") }),
-            RailData("Coming Soon", upcoming.await().map { normalize(it, "movie") }),
+        val specs = listOf(
+            "Trending This Week" to "/trending/all/week",
+            "Popular Movies" to "/movie/popular",
+            "Top Rated" to "/movie/top_rated",
+            "Coming Soon" to "/movie/upcoming",
         )
+
+        val deferred = specs.map { (title, endpoint) ->
+            title to async { runCatching { get(endpoint) } }
+        }
+
+        var firstError: Throwable? = null
+        val rails = buildList {
+            for ((title, job) in deferred) {
+                val res = job.await()
+                res.onSuccess { items ->
+                    add(RailData(title, items.map { normalize(it, "movie") }))
+                }.onFailure { err ->
+                    Log.e("TmdbApi", "Failed to fetch rail '$title'", err)
+                    if (firstError == null) firstError = err
+                }
+            }
+        }
+
+        if (rails.isEmpty()) {
+            throw firstError ?: IllegalStateException("Failed to fetch TMDB rails")
+        }
+        rails
     }
 }

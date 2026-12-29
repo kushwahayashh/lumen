@@ -406,6 +406,11 @@ export function VideoPlayer({
           if (chosen) selectTrack(menu, chosen)
           return
         }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
         return
       }
 

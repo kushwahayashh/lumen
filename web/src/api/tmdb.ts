@@ -1,7 +1,5 @@
 /**
  * TMDB data layer. Read-only, browser-side fetch with the v3 API key.
- * Note: for the Flutter port the key should move server-side / into secure
- * storage — fine to keep inline for this local prototype.
  */
 
 const API_KEY = import.meta.env.TMDB_API_KEY ?? ''
@@ -71,18 +69,31 @@ async function get(path: string): Promise<TmdbItem[]> {
 export type Rail = { title: string; items: Media[] }
 
 export async function fetchHomeRails(): Promise<Rail[]> {
-  const [trending, popularMovies, topRated, upcoming] =
-    await Promise.all([
-      get('/trending/all/week'),
-      get('/movie/popular'),
-      get('/movie/top_rated'),
-      get('/movie/upcoming'),
-    ])
-
-  return [
-    { title: 'Trending This Week', items: trending.map((i) => normalize(i, 'movie')) },
-    { title: 'Popular Movies', items: popularMovies.map((i) => normalize(i, 'movie')) },
-    { title: 'Top Rated', items: topRated.map((i) => normalize(i, 'movie')) },
-    { title: 'Coming Soon', items: upcoming.map((i) => normalize(i, 'movie')) },
+  const specs: Array<{ title: string; endpoint: string }> = [
+    { title: 'Trending This Week', endpoint: '/trending/all/week' },
+    { title: 'Popular Movies', endpoint: '/movie/popular' },
+    { title: 'Top Rated', endpoint: '/movie/top_rated' },
+    { title: 'Coming Soon', endpoint: '/movie/upcoming' },
   ]
+
+  const settled = await Promise.allSettled(specs.map((s) => get(s.endpoint)))
+  const rails: Rail[] = []
+  let firstError: unknown = null
+
+  settled.forEach((result, idx) => {
+    if (result.status === 'fulfilled') {
+      rails.push({
+        title: specs[idx].title,
+        items: result.value.map((i) => normalize(i, 'movie')),
+      })
+    } else {
+      console.error(`TMDB rail '${specs[idx].title}' failed:`, result.reason)
+      if (firstError === null) firstError = result.reason
+    }
+  })
+
+  if (rails.length === 0) {
+    throw firstError ?? new Error('Failed to fetch TMDB rails')
+  }
+  return rails
 }

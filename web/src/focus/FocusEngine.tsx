@@ -4,8 +4,8 @@
  * Every focusable element registers its DOM node here. On an arrow key we read
  * the live geometry of every registered node (getBoundingClientRect) and pick
  * the best candidate in the pressed direction using a distance + alignment cost.
- * This mirrors how a real TV focus engine (and Flutter's FocusTraversalPolicy)
- * reasons about focus, so the mental model carries over to the Flutter port.
+ * This mirrors how a real TV focus engine (and Android TV Compose focus
+ * traversal) reasons about focus, so the mental model carries over to `app/`.
  */
 import {
   createContext,
@@ -359,10 +359,17 @@ export function FocusProvider({
         focusIdRef.current != null
           ? entries.current.get(focusIdRef.current)
           : null
+      const curAlive =
+        curEntry != null &&
+        curEntry.active &&
+        (() => {
+          const r = curEntry.element.getBoundingClientRect()
+          return r.width > 0 || r.height > 0
+        })()
 
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
-        if (curEntry) {
+        if (curAlive) {
           curEntry.onSelect?.()
         } else if (heroVisible()) {
           window.dispatchEvent(new CustomEvent('lumen:hero-select'))

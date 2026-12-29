@@ -1,8 +1,10 @@
 package com.lumen.tv.ui.screens
 
+import android.util.Log
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -35,6 +37,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,9 +56,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -91,12 +97,14 @@ fun LibraryScreen(
     val initialCached = remember(path) { LibraryApi.getCached(path) }
     var listing by remember { mutableStateOf(initialCached) }
     var status by remember { mutableStateOf(if (initialCached != null) "ready" else "loading") }
+    var retryKey by remember { mutableIntStateOf(0) }
 
     val scrollState = rememberScrollState()
     val listState = rememberLazyListState()
     val activeNavFocusRequester = remember { FocusRequester() }
     val crumbFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
+    val retryFocusRequester = remember { FocusRequester() }
 
     val topMarginPx = with(density) { 24.dp.toPx() }
     val bottomMarginPx = with(density) { 28.dp.toPx() }
@@ -115,8 +123,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(path) {
-        val cached = LibraryApi.getCached(path)
+    LaunchedEffect(path, retryKey) {
+        val cached = if (retryKey == 0) LibraryApi.getCached(path) else null
         if (cached != null) {
             listing = cached
             status = "ready"
@@ -124,12 +132,16 @@ fun LibraryScreen(
             listing = null
             status = "loading"
         }
-        scrollState.scrollTo(0)
+        if (restoreFocusPath == null) {
+            scrollState.scrollTo(0)
+            listState.scrollToItem(0)
+        }
         try {
             val fresh = LibraryApi.fetchLibrary(path)
             if (fresh != listing) listing = fresh
             status = "ready"
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("LibraryScreen", "Failed to load library path=$path", e)
             if (listing == null) status = "error"
         }
     }
@@ -152,7 +164,8 @@ fun LibraryScreen(
                 runCatching { crumbFocusRequester.requestFocus() }
             }
         } else if (status == "error") {
-            runCatching { crumbFocusRequester.requestFocus() }
+            withFrameNanos { }
+            runCatching { retryFocusRequester.requestFocus() }
         }
     }
 
@@ -271,19 +284,64 @@ fun LibraryScreen(
                         }
                     }
                     "error" -> {
+                        var retryFocused by remember { mutableStateOf(false) }
+                        val retryScaleState = animateFloatAsState(
+                            targetValue = if (retryFocused) 1.07f else 1f,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 650f),
+                            label = "libRetryScale",
+                        )
+                        val retryBgState = animateColorAsState(
+                            targetValue = if (retryFocused) LumenColors.Focus else LumenColors.PillBackground,
+                            animationSpec = tween(180, easing = EaseTv),
+                            label = "libRetryBg",
+                        )
+                        val retryFg = if (retryFocused) LumenColors.Background else LumenColors.PillText
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(320.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "Failed to load the library.",
-                                color = LumenColors.Muted,
-                                fontFamily = LumenType.SfProRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Text(
+                                    text = "Failed to load the library.",
+                                    color = LumenColors.Muted,
+                                    fontFamily = LumenType.SfProRounded,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .focusRequester(retryFocusRequester)
+                                        .focusProperties { up = crumbFocusRequester }
+                                        .onFocusChanged { retryFocused = it.isFocused }
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { retryKey += 1 },
+                                        )
+                                        .graphicsLayer {
+                                            val s = retryScaleState.value
+                                            scaleX = s
+                                            scaleY = s
+                                        }
+                                        .clip(CircleShape)
+                                        .drawBehind { drawRect(retryBgState.value) }
+                                        .padding(horizontal = 22.dp, vertical = 9.dp),
+                                ) {
+                                    Text(
+                                        text = "Retry",
+                                        color = retryFg,
+                                        fontFamily = LumenType.SfProRounded,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = LumenType.PillSize,
+                                    )
+                                }
+                            }
                         }
                     }
                     "ready" -> {
@@ -424,30 +482,45 @@ private fun BreadcrumbBar(
             Spacer(modifier = Modifier.width(12.dp))
 
             Row(
+                modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                parts.forEachIndexed { idx, label ->
-                    val isLast = idx == parts.lastIndex
-                    if (idx > 0) {
-                        Text(
-                            text = "/",
-                            color = sepFg,
-                            fontFamily = LumenType.SfProRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                        )
+                if (parts.size > 1) {
+                    val prefixText = buildAnnotatedString {
+                        parts.dropLast(1).forEachIndexed { idx, label ->
+                            if (idx > 0) {
+                                withStyle(SpanStyle(color = sepFg)) { append(" / ") }
+                            }
+                            withStyle(SpanStyle(color = mutedFg)) { append(label) }
+                        }
                     }
                     Text(
-                        text = label,
-                        color = if (isLast) primaryFg else mutedFg,
+                        text = prefixText,
                         fontFamily = LumenType.SfProRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = "/",
+                        color = sepFg,
+                        fontFamily = LumenType.SfProRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
                     )
                 }
+                Text(
+                    text = parts.last(),
+                    color = primaryFg,
+                    fontFamily = LumenType.SfProRounded,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

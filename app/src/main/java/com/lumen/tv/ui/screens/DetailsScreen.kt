@@ -23,9 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,20 +44,26 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.lumen.tv.R
 import com.lumen.tv.api.Media
 import com.lumen.tv.api.TmdbApi
+import com.lumen.tv.data.WatchLaterStore
 import com.lumen.tv.ui.theme.LumenColors
 import com.lumen.tv.ui.theme.LumenDimens
 import com.lumen.tv.ui.theme.LumenType
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun DetailsScreen(
@@ -62,7 +71,25 @@ fun DetailsScreen(
     onPlay: () -> Unit = {},
     onWatchLater: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
+    var saved by remember(media.mediaType, media.id) {
+        mutableStateOf(WatchLaterStore.isSaved(context, media.mediaType, media.id))
+    }
+    var toastLabel by remember { mutableStateOf("") }
+    var toastVisible by remember { mutableStateOf(false) }
+    var toastJob by remember { mutableStateOf<Job?>(null) }
+
+    fun showToast(label: String) {
+        toastLabel = label
+        toastVisible = true
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            delay(1_400L)
+            toastVisible = false
+        }
+    }
 
     LaunchedEffect(media.id) {
         runCatching { playFocusRequester.requestFocus() }
@@ -189,15 +216,68 @@ fun DetailsScreen(
                 ActionPill(
                     label = "Play",
                     iconRes = R.drawable.ic_solar_play,
-                    onClick = onPlay,
+                    onClick = {
+                        onPlay()
+                        showToast("Open from Library to play")
+                    },
                     modifier = Modifier.focusRequester(playFocusRequester),
                 )
                 ActionPill(
-                    label = "Watch Later",
+                    label = if (saved) "Saved" else "Watch Later",
                     iconRes = R.drawable.ic_solar_bookmark,
-                    onClick = onWatchLater,
+                    onClick = {
+                        saved = WatchLaterStore.toggle(context, media.mediaType, media.id)
+                        onWatchLater()
+                        showToast(if (saved) "Added to Watch Later" else "Removed from Watch Later")
+                    },
                 )
             }
+        }
+
+        DetailsToastOverlay(
+            label = toastLabel,
+            visible = toastVisible,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 52.dp),
+        )
+    }
+}
+
+@Composable
+private fun DetailsToastOverlay(
+    label: String,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val alphaState = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = EaseTv),
+        label = "detailsToastAlpha",
+    )
+    val currentVisible by rememberUpdatedState(visible)
+    val show by remember { derivedStateOf { currentVisible || alphaState.value > 0.01f } }
+    if (show && label.isNotEmpty()) {
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    val a = alphaState.value
+                    val s = 0.92f + 0.08f * a
+                    alpha = a
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(CircleShape)
+                .background(LumenColors.PillBackground)
+                .padding(horizontal = 20.dp, vertical = 9.dp),
+        ) {
+            Text(
+                text = label,
+                color = LumenColors.Text,
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+            )
         }
     }
 }

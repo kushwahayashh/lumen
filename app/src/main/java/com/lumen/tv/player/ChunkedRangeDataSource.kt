@@ -39,6 +39,7 @@ class ChunkedRangeDataSource(
     private var requestedRemaining = C.LENGTH_UNSET.toLong()
     private var totalFileLength = C.LENGTH_UNSET.toLong()
     private var currentChunkRemaining = C.LENGTH_UNSET.toLong()
+    private var advancedInChunk = false
 
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
@@ -53,6 +54,11 @@ class ChunkedRangeDataSource(
         totalFileLength = C.LENGTH_UNSET.toLong()
         currentChunkRemaining = C.LENGTH_UNSET.toLong()
         chunkingActive = false
+        advancedInChunk = false
+
+        if (requestedRemaining == 0L) {
+            return 0L
+        }
 
         val chunkLen = nextChunkLength()
         val chunkSpec = dataSpec.buildUpon()
@@ -65,6 +71,12 @@ class ChunkedRangeDataSource(
 
         val parsed = parseContentRange(upstream.responseHeaders)
         if (parsed != null) {
+            if (parsed.start != currentPos) {
+                closeQuietly()
+                throw IOException(
+                    "Unexpected Content-Range start ${parsed.start} for requested offset $currentPos",
+                )
+            }
             chunkingActive = true
             totalFileLength = parsed.totalSize
             currentChunkRemaining = (parsed.end - parsed.start + 1L).coerceAtLeast(0L)
@@ -98,12 +110,18 @@ class ChunkedRangeDataSource(
             if (bytesRead == C.RESULT_END_OF_INPUT) {
                 if (chunkingActive && !isAtEnd()) {
                     closeQuietly()
+                    if (!advancedInChunk) {
+                        throw IOException(
+                            "Upstream closed without progress at byte $currentPos of $totalFileLength",
+                        )
+                    }
                     continue
                 }
                 return C.RESULT_END_OF_INPUT
             }
 
             if (bytesRead > 0) {
+                advancedInChunk = true
                 currentPos += bytesRead
                 if (requestedRemaining != C.LENGTH_UNSET.toLong()) {
                     requestedRemaining = (requestedRemaining - bytesRead).coerceAtLeast(0L)
@@ -124,6 +142,7 @@ class ChunkedRangeDataSource(
     override fun close() {
         baseSpec = null
         chunkingActive = false
+        advancedInChunk = false
         requestedRemaining = C.LENGTH_UNSET.toLong()
         totalFileLength = C.LENGTH_UNSET.toLong()
         currentChunkRemaining = C.LENGTH_UNSET.toLong()
@@ -154,6 +173,7 @@ class ChunkedRangeDataSource(
     @Throws(IOException::class)
     private fun openNextChunk() {
         closeQuietly()
+        advancedInChunk = false
         val spec = baseSpec ?: throw IOException("DataSource not opened")
         if (isAtEnd()) return
 
@@ -163,16 +183,22 @@ class ChunkedRangeDataSource(
             .setLength(chunkLen)
             .build()
 
-        val upstreamLen = upstream.open(chunkSpec)
+        upstream.open(chunkSpec)
         upstreamOpen = true
 
         val parsed = parseContentRange(upstream.responseHeaders)
-        if (parsed != null) {
-            totalFileLength = parsed.totalSize
-            currentChunkRemaining = (parsed.end - parsed.start + 1L).coerceAtLeast(0L)
-        } else {
-            currentChunkRemaining = upstreamLen
+        if (parsed == null) {
+            closeQuietly()
+            throw IOException("Expected 206 Content-Range response for chunk at byte $currentPos")
         }
+        if (parsed.start != currentPos) {
+            closeQuietly()
+            throw IOException(
+                "Unexpected Content-Range start ${parsed.start} for requested offset $currentPos",
+            )
+        }
+        totalFileLength = parsed.totalSize
+        currentChunkRemaining = (parsed.end - parsed.start + 1L).coerceAtLeast(0L)
     }
 
     private fun closeQuietly() {

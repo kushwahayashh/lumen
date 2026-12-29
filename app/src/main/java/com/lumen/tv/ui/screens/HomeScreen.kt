@@ -31,7 +31,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +76,8 @@ fun HomeScreen(
     visible: Boolean,
     rails: List<RailData>,
     featured: List<Media>,
+    heroIndex: Int,
+    onHeroIndexChanged: (Int) -> Unit,
     status: String,
     scrollState: ScrollState,
     railScrollStates: MutableMap<String, ScrollState>,
@@ -284,6 +285,8 @@ fun HomeScreen(
             HeroHeader(
                 visible = visible,
                 featured = featured,
+                heroIndex = heroIndex,
+                onHeroIndexChanged = onHeroIndexChanged,
                 heroFocusRequester = heroFocusRequester,
                 topNavFocusRequester = topNavFocusRequester,
                 downFocusRequester = if (hasFirstCard) firstRailCardFocusRequester else null,
@@ -319,6 +322,8 @@ fun HomeScreen(
 private fun HeroHeader(
     visible: Boolean,
     featured: List<Media>,
+    heroIndex: Int,
+    onHeroIndexChanged: (Int) -> Unit,
     heroFocusRequester: FocusRequester,
     topNavFocusRequester: FocusRequester,
     downFocusRequester: FocusRequester?,
@@ -326,23 +331,23 @@ private fun HeroHeader(
     onSelectMedia: (Media) -> Unit,
     onSelectTab: (NavTab) -> Unit,
 ) {
-    var heroIndex by remember { mutableIntStateOf(0) }
+    val safeHeroIndex = if (featured.isEmpty()) 0 else heroIndex.coerceIn(0, featured.lastIndex)
     val context = LocalContext.current
 
     // Auto-rotate Hero every 10s while Home is visible (resets on manual cycle).
-    LaunchedEffect(visible, featured, heroIndex) {
+    LaunchedEffect(visible, featured, safeHeroIndex) {
         if (!visible || featured.size < 2) return@LaunchedEffect
         delay(HERO_ROTATE_MS)
-        heroIndex = (heroIndex + 1) % featured.size
+        onHeroIndexChanged((safeHeroIndex + 1) % featured.size)
     }
 
     // Prefetch adjacent hero backdrops so manual Left/Right and auto-rotate
     // crossfade immediately without blank frames.
-    LaunchedEffect(featured, heroIndex) {
-        if (featured.size < 2) return@LaunchedEffect
+    LaunchedEffect(visible, featured, safeHeroIndex) {
+        if (!visible || featured.size < 2) return@LaunchedEffect
         val loader = context.imageLoader
-        val nextIdx = (heroIndex + 1) % featured.size
-        val prevIdx = (heroIndex - 1 + featured.size) % featured.size
+        val nextIdx = (safeHeroIndex + 1) % featured.size
+        val prevIdx = (safeHeroIndex - 1 + featured.size) % featured.size
         listOf(nextIdx, prevIdx).forEach { idx ->
             val url = TmdbApi.backdropUrl(featured[idx].backdropPath) ?: return@forEach
             loader.enqueue(
@@ -354,7 +359,7 @@ private fun HeroHeader(
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        Hero(media = featured.getOrNull(heroIndex))
+        Hero(media = featured.getOrNull(safeHeroIndex))
 
         // Unpinned TopNav scrolls away naturally with the Hero.
         TopNav(
@@ -385,20 +390,20 @@ private fun HeroHeader(
                     when (event.nativeKeyEvent.keyCode) {
                         AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (!isRepeat && featured.size >= 2) {
-                                heroIndex = (heroIndex - 1 + featured.size) % featured.size
+                                onHeroIndexChanged((safeHeroIndex - 1 + featured.size) % featured.size)
                             }
                             true
                         }
                         AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (!isRepeat && featured.size >= 2) {
-                                heroIndex = (heroIndex + 1) % featured.size
+                                onHeroIndexChanged((safeHeroIndex + 1) % featured.size)
                             }
                             true
                         }
                         AndroidKeyEvent.KEYCODE_DPAD_CENTER,
                         AndroidKeyEvent.KEYCODE_ENTER -> {
                             if (!isRepeat) {
-                                featured.getOrNull(heroIndex)?.let(onSelectMedia)
+                                featured.getOrNull(safeHeroIndex)?.let(onSelectMedia)
                             }
                             true
                         }

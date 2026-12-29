@@ -14,7 +14,7 @@ const SKELETON_ROWS = Array.from({ length: 8 })
 type Status = 'loading' | 'ready' | 'error'
 
 /**
- * File-manager style library, backed by the AlexTV Library backend. The current
+ * File-manager style library, backed by the Lumen Library backend. The current
  * path lives in App so the global Back button can climb folders before closing
  * the whole screen; this component fetches and renders the level at that path
  * and reports folder-opens / file-picks up.
@@ -36,6 +36,7 @@ export function Library({
 }) {
   const [listing, setListing] = useState<LibraryListing | null>(null)
   const [status, setStatus] = useState<Status>('loading')
+  const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -53,7 +54,7 @@ export function Library({
     return () => {
       alive = false
     }
-  }, [path])
+  }, [path, retryKey])
 
   return (
     <div className="library">
@@ -76,7 +77,7 @@ export function Library({
         </div>
       )}
       {status === 'error' && (
-        <div className="library__msg">Failed to load the library.</div>
+        <LibraryErrorState onRetry={() => setRetryKey((k) => k + 1)} />
       )}
       {status === 'ready' && listing && listing.items.length === 0 && (
         <div className="library__msg">This folder is empty.</div>
@@ -170,7 +171,7 @@ function Breadcrumb({
 /**
  * MOCK: fake watch-progress so we can preview the resume bar styling. Hashes the
  * file path to a stable fraction; ~40% of files get a bar, the rest none. This
- * stands in for the native PlaybackProgressStore the Android build reads back.
+ * stands in for the native WatchProgressStore the Android build reads back.
  */
 function mockProgress(item: LibraryItem): number {
   if (item.type === 'folder') return 0
@@ -188,6 +189,33 @@ function formatDuration(sec: number): string {
   const m = Math.floor((total % 3600) / 60)
   if (h > 0) return `${h}h ${m}m`
   return `${Math.max(1, m)}m`
+}
+
+function LibraryErrorState({ onRetry }: { onRetry: () => void }) {
+  const { ref, focused, focusSelf } = useFocusable<HTMLButtonElement>({
+    scrollMode: 'nearest',
+    onSelect: onRetry,
+  })
+  const focusSelfRef = useRef(focusSelf)
+  focusSelfRef.current = focusSelf
+
+  useEffect(() => {
+    focusSelfRef.current()
+  }, [])
+
+  return (
+    <div className="library__msg library__msg--error">
+      <span>Failed to load the library.</span>
+      <button
+        ref={ref}
+        type="button"
+        className={`topnav__pill retry-pill${focused ? ' topnav__pill--focused' : ''}`}
+        onClick={onRetry}
+      >
+        Retry
+      </button>
+    </div>
+  )
 }
 
 function Row({

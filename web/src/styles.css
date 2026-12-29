@@ -55,6 +55,17 @@ body,
   color: var(--muted);
   font-size: 1.25rem;
 }
+.screen-msg--error,
+.library__msg--error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.retry-pill {
+  padding: 9px 22px;
+}
 
 /* ---------- Loading spinner ---------- */
 .screen-msg--loader {
@@ -565,6 +576,26 @@ body,
   gap: 14px;
   margin-top: 28px;
 }
+.details__toast {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%) scale(0.92);
+  padding: 9px 20px;
+  border-radius: 999px;
+  background: #18181a;
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transition: opacity 0.2s var(--ease-tv), transform 0.2s var(--ease-tv);
+}
+.details__toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
 
 /* ---------- Library (file manager) ---------- */
 .library {
@@ -655,7 +686,7 @@ body,
   color: inherit;
   /* Center in the viewport, not just the leftover flow space. The topbar +
      breadcrumb occupy ~84px above; subtract twice so the box center lands at
-     true screen center (matches the Flutter Library loader). */
+     true screen center. */
   padding: 0;
   min-height: calc(100vh - 168px);
 }
@@ -684,7 +715,7 @@ body,
   color: #ffffff;
   transform: scale(1.01);
 }
-/* Watch-progress bar, pinned flush at the row bottom (see Flutter _progressBar). */
+/* Watch-progress bar, pinned flush at the row bottom (matches Android TV LibraryRow). */
 .lib-row__progress {
   height: 3px;
   margin: 0 14px 6px;
@@ -873,26 +904,27 @@ body,
 .player__caption {
   position: absolute;
   left: 50%;
-  bottom: 8vh;
+  bottom: 36px;
   transform: translateX(-50%);
   max-width: 82%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   text-align: center;
   pointer-events: none;
   z-index: 2;
 }
 .player__caption-line {
   display: inline;
-  padding: 0.08em 0.3em;
-  background: #000000;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.45);
   color: #ffffff;
   font-family: 'SF Pro Rounded', 'SF Rounded', ui-rounded, system-ui, sans-serif;
-  font-weight: 400;
-  font-size: 3.2vh;
-  line-height: 1.28;
+  font-weight: 500;
+  font-size: 20px;
+  line-height: 26px;
 }
 .player__loader {
   position: absolute;

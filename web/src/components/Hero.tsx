@@ -6,20 +6,23 @@ export function Hero({ media }: { media: Media | null }) {
   const [prevBackdrop, setPrevBackdrop] = useState<string | null>(null)
   const [currentBackdrop, setCurrentBackdrop] = useState<string | null>(null)
   const [currentLoaded, setCurrentLoaded] = useState(false)
+  const [currentFailed, setCurrentFailed] = useState(false)
 
   useEffect(() => {
     const next = media?.backdropPath ? IMG.backdrop(media.backdropPath) : null
     if (next === currentBackdrop) return
-    if (currentBackdrop) setPrevBackdrop(currentBackdrop)
+    if (currentBackdrop && !currentFailed) setPrevBackdrop(currentBackdrop)
+    else setPrevBackdrop(null)
     setCurrentBackdrop(next)
     setCurrentLoaded(false)
-  }, [media?.backdropPath, currentBackdrop])
+    setCurrentFailed(false)
+  }, [media?.backdropPath, currentBackdrop, currentFailed])
 
   useEffect(() => {
-    if (!currentLoaded || !prevBackdrop) return
+    if ((!currentLoaded && !currentFailed) || !prevBackdrop) return
     const timer = setTimeout(() => setPrevBackdrop(null), 950)
     return () => clearTimeout(timer)
-  }, [currentLoaded, prevBackdrop])
+  }, [currentLoaded, currentFailed, prevBackdrop])
 
   if (!media) return <div className="hero hero--empty" />
 
@@ -32,13 +35,17 @@ export function Hero({ media }: { media: Media | null }) {
           className="hero__bg hero__bg--prev"
         />
       )}
-      {currentBackdrop && (
+      {currentBackdrop && !currentFailed && (
         <img
           key={currentBackdrop}
           src={currentBackdrop}
           alt=""
           className={`hero__bg hero__bg--next${currentLoaded ? ' is-loaded' : ''}`}
           onLoad={() => setCurrentLoaded(true)}
+          onError={() => {
+            setCurrentFailed(true)
+            setPrevBackdrop(null)
+          }}
         />
       )}
       <div className="hero__scrim" />

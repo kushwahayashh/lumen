@@ -1,6 +1,7 @@
 package com.lumen.tv.ui.screens
 
 import android.net.Uri
+import android.util.Log
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -188,10 +189,20 @@ private fun extractTrackOptions(
             val selected = group.isTrackSelected(i)
             if (selected) anySelected = true
 
-            val langName = fmt.language?.let { code ->
-                Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
-                    .takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) }
-            }
+            val langName = fmt.language
+                ?.takeIf { code ->
+                    code.isNotBlank() &&
+                        !code.equals("und", ignoreCase = true) &&
+                        !code.equals("unknown", ignoreCase = true)
+                }
+                ?.let { code ->
+                    Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+                        .takeIf { display ->
+                            display.isNotBlank() &&
+                                !display.equals("und", ignoreCase = true) &&
+                                !display.equals("unknown language", ignoreCase = true)
+                        }
+                }
             val label = fmt.label?.takeIf { it.isNotBlank() }
                 ?: langName
                 ?: "Track ${list.size + 1}"
@@ -284,10 +295,14 @@ fun PlayerScreen(
     }
 
     var isBuffering by remember { mutableStateOf(true) }
+    var playbackFailed by remember(file.path) { mutableStateOf(false) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
+    var lastKnownPosMs by remember(file.path) { mutableLongStateOf(0L) }
     var durationMs by remember {
         mutableLongStateOf(((file.duration ?: 0) * 1000L).coerceAtLeast(0L))
     }
+    var isInForeground by remember { mutableStateOf(true) }
+    var shouldResumeAfterRetry by remember(file.path) { mutableStateOf(true) }
 
     var subtitleTracks by remember {
         mutableStateOf(listOf(TrackOption(id = "off", label = "Off", isSelected = true)))
@@ -346,10 +361,23 @@ fun PlayerScreen(
         }
     }
 
+    fun persistProgressIfReady() {
+        // Never overwrite/delete saved resume progress before playback has
+        // actually loaded its first ready frame.
+        if (!hasRenderedFirstReady) return
+        val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+        if (dur <= 0L) return
+        val pos = if (exoPlayer.playbackState == Player.STATE_IDLE) {
+            lastKnownPosMs
+        } else {
+            exoPlayer.currentPosition.coerceAtLeast(0L)
+        }
+        WatchProgressStore.save(context, file.path, pos, dur)
+    }
+
     fun saveProgressNow() {
         flushPendingSeek()
-        val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
-        WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+        persistProgressIfReady()
     }
 
     fun showToast(label: String) {
@@ -425,6 +453,7 @@ fun PlayerScreen(
 
         if (actualDelta != 0L) {
             currentPosMs = nextPos
+            lastKnownPosMs = nextPos
             seekState.totalMs += actualDelta
             // Defer ExoPlayer seek until key release (or multi-tap pause) so
             // starting a scrub or tapping rapidly never triggers a mid-scrub skip.
@@ -524,6 +553,42 @@ fun PlayerScreen(
             .build()
     }
 
+    fun retryPlayback(manual: Boolean = false) {
+        val resumeAt = (seekState.pendingSeekMs
+            ?: exoPlayer.currentPosition.takeIf { it > 0L }
+            ?: lastKnownPosMs.takeIf { it > 0L }
+            ?: currentPosMs)
+            .coerceAtLeast(0L)
+        seekState.pendingSeekMs = null
+        seekCommitJob?.cancel()
+        retryJob?.cancel()
+        if (manual) {
+            consecutiveErrors = 0
+            playbackFailed = false
+            shouldResumeAfterRetry = true
+            showToast("Reconnecting…")
+        }
+        isBuffering = true
+        val backoffMs = if (manual) 0L else (consecutiveErrors * 1_000L).coerceAtMost(4_000L)
+        retryJob = scope.launch {
+            if (backoffMs > 0L) delay(backoffMs)
+            try {
+                LibraryApi.invalidateTunnelCache()
+                val freshItem = buildMediaItem(forceRefresh = true)
+                exoPlayer.setMediaItem(freshItem)
+                if (resumeAt > 0L) exoPlayer.seekTo(resumeAt)
+                exoPlayer.volume = if (audioMuted) 0f else 1f
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = shouldResumeAfterRetry && isInForeground
+            } catch (e: Exception) {
+                Log.e("PlayerScreen", "Retry failed for ${file.path}", e)
+                isBuffering = false
+                playbackFailed = true
+                showToast("Playback error")
+            }
+        }
+    }
+
     // Grab D-pad focus immediately on mount so remote input works while stream URL resolves.
     LaunchedEffect(Unit) {
         runCatching { rootFocusRequester.requestFocus() }
@@ -532,34 +597,50 @@ fun PlayerScreen(
     // Resolve Modal fast tunnel stream URL + sidecar subtitles, resume from saved position, & play.
     LaunchedEffect(file.path) {
         isBuffering = true
-        val mediaItem = buildMediaItem(forceRefresh = false)
-        val resumeMs = WatchProgressStore.getPositionMs(context, file.path)
-        exoPlayer.setMediaItem(mediaItem)
-        if (resumeMs > 0L) {
-            exoPlayer.seekTo(resumeMs)
-            currentPosMs = resumeMs
+        playbackFailed = false
+        try {
+            val mediaItem = buildMediaItem(forceRefresh = false)
+            val resumeMs = WatchProgressStore.getPositionMs(context, file.path)
+            exoPlayer.setMediaItem(mediaItem)
+            if (resumeMs > 0L) {
+                exoPlayer.seekTo(resumeMs)
+                currentPosMs = resumeMs
+                lastKnownPosMs = resumeMs
+            }
+            exoPlayer.volume = if (audioMuted) 0f else 1f
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = isInForeground
+            revealOsd()
+            runCatching { rootFocusRequester.requestFocus() }
+        } catch (e: Exception) {
+            Log.e("PlayerScreen", "Failed to start playback for ${file.path}", e)
+            isBuffering = false
+            playbackFailed = true
+            showToast("Playback error")
         }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-        revealOsd()
-        runCatching { rootFocusRequester.requestFocus() }
     }
 
     // Pause playback & flush progress when the app goes to background (TV Home button).
     DisposableEffect(lifecycleOwner, exoPlayer, file.path) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                flushPendingSeek()
-                exoPlayer.pause()
-                val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
-                WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isInForeground = true
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isInForeground = false
+                    flushPendingSeek()
+                    exoPlayer.pause()
+                    persistProgressIfReady()
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Listen to ExoPlayer state, track updates, and auto-retry once on stale tunnel error.
+    // Listen to ExoPlayer state, track updates, and auto-retry on stale tunnel error.
     DisposableEffect(exoPlayer, file.path) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -570,6 +651,7 @@ fun PlayerScreen(
                     Player.STATE_READY -> {
                         hasRenderedFirstReady = true
                         consecutiveErrors = 0
+                        playbackFailed = false
                         bufferShowJob?.cancel()
                         isBuffering = false
                     }
@@ -588,7 +670,7 @@ fun PlayerScreen(
                     }
                     Player.STATE_IDLE -> {
                         bufferShowJob?.cancel()
-                        isBuffering = true
+                        isBuffering = !playbackFailed
                     }
                     Player.STATE_ENDED -> {
                         bufferShowJob?.cancel()
@@ -612,27 +694,19 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                Log.e(
+                    "PlayerScreen",
+                    "ExoPlayer error on ${file.path} (attempt ${consecutiveErrors + 1})",
+                    error,
+                )
+                shouldResumeAfterRetry = exoPlayer.playWhenReady
                 if (consecutiveErrors < MAX_CONSECUTIVE_RETRIES) {
                     consecutiveErrors += 1
-                    val backoffMs = (consecutiveErrors * 1_000L).coerceAtMost(4_000L)
-                    val resumeAt = (seekState.pendingSeekMs ?: exoPlayer.currentPosition)
-                        .coerceAtLeast(currentPosMs)
-                    seekState.pendingSeekMs = null
-                    seekCommitJob?.cancel()
-                    retryJob?.cancel()
-                    isBuffering = true
                     showToast("Reconnecting…")
-                    retryJob = scope.launch {
-                        delay(backoffMs)
-                        LibraryApi.invalidateTunnelCache()
-                        val freshItem = buildMediaItem(forceRefresh = true)
-                        exoPlayer.setMediaItem(freshItem)
-                        if (resumeAt > 0L) exoPlayer.seekTo(resumeAt)
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
-                    }
+                    retryPlayback(manual = false)
                 } else {
                     isBuffering = false
+                    playbackFailed = true
                     showToast("Playback error")
                 }
             }
@@ -642,8 +716,7 @@ fun PlayerScreen(
             flushPendingSeek()
             retryJob?.cancel()
             bufferShowJob?.cancel()
-            val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
-            WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+            persistProgressIfReady()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
@@ -656,8 +729,10 @@ fun PlayerScreen(
             while (true) {
                 val dur = exoPlayer.duration
                 if (dur > 0L) durationMs = dur
-                if (seekState.pendingSeekMs == null) {
-                    currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                if (seekState.pendingSeekMs == null && exoPlayer.playbackState != Player.STATE_IDLE) {
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    currentPosMs = pos
+                    if (hasRenderedFirstReady) lastKnownPosMs = pos
                 }
                 delay(250L)
             }
@@ -667,9 +742,13 @@ fun PlayerScreen(
     LaunchedEffect(exoPlayer, file.path) {
         while (true) {
             delay(5_000L)
-            val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
-            if (dur > 0L) {
-                WatchProgressStore.save(context, file.path, exoPlayer.currentPosition, dur)
+            if (hasRenderedFirstReady && exoPlayer.playbackState != Player.STATE_IDLE) {
+                val dur = exoPlayer.duration.takeIf { it > 0L } ?: durationMs
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                lastKnownPosMs = pos
+                if (dur > 0L) {
+                    WatchProgressStore.save(context, file.path, pos, dur)
+                }
             }
         }
     }
@@ -677,6 +756,10 @@ fun PlayerScreen(
     // TV Back button hierarchy: close track menu → hide controls → exit player.
     BackHandler {
         when {
+            playbackFailed -> {
+                saveProgressNow()
+                onClose()
+            }
             openMenu != null -> {
                 openMenu = null
                 revealOsd()
@@ -724,6 +807,19 @@ fun PlayerScreen(
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val isRepeat = native.repeatCount > 0
 
+                if (playbackFailed) {
+                    return@onPreviewKeyEvent when (keyCode) {
+                        AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                        AndroidKeyEvent.KEYCODE_ENTER,
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            if (!isRepeat) retryPlayback(manual = true)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+
                 val activeMenu = openMenu
                 if (activeMenu != null) {
                     val list = if (activeMenu == TrackMenuKind.SUBTITLES) subtitleTracks else effectiveAudioTracks()
@@ -752,8 +848,14 @@ fun PlayerScreen(
                             }
                             true
                         }
-                        AndroidKeyEvent.KEYCODE_BACK -> false
-                        else -> true
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
+                        AndroidKeyEvent.KEYCODE_MEDIA_PAUSE,
+                        AndroidKeyEvent.KEYCODE_MEDIA_REWIND,
+                        AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> true
+                        else -> false
                     }
                 }
 
@@ -918,6 +1020,12 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center),
         )
 
+        if (playbackFailed) {
+            PlayerErrorOverlay(
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
         val toastBottomPadding = (LocalConfiguration.current.screenHeightDp * 0.20f).dp
         PlayerToastOverlay(
             label = toastLabel,
@@ -977,6 +1085,42 @@ private fun PlayerSubtitleOverlay(
                     textAlign = TextAlign.Center,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerErrorOverlay(
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(LumenColors.PillBackground)
+            .padding(horizontal = 28.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Playback failed",
+            color = LumenColors.Text,
+            fontFamily = LumenType.SfProRounded,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(LumenColors.Focus)
+                .padding(horizontal = 22.dp, vertical = 9.dp),
+        ) {
+            Text(
+                text = "Retry",
+                color = LumenColors.Background,
+                fontFamily = LumenType.SfProRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = LumenType.PillSize,
+            )
         }
     }
 }
@@ -1255,18 +1399,17 @@ private fun TrackMenuModal(
         if (tracks.isEmpty()) return@LaunchedEffect
         val target = focusedIndex.coerceIn(0, tracks.lastIndex)
         val info = listState.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.index == target }
-        if (item == null) {
-            listState.animateScrollToItem(index = target)
-        } else {
-            val viewportStart = info.viewportStartOffset
-            val viewportEnd = info.viewportEndOffset
-            val itemStart = item.offset
-            val itemEnd = item.offset + item.size
-            if (itemStart < viewportStart) {
-                listState.animateScrollBy((itemStart - viewportStart - 8).toFloat())
-            } else if (itemEnd > viewportEnd) {
-                listState.animateScrollBy((itemEnd - viewportEnd + 8).toFloat())
+        if (info.visibleItemsInfo.none { it.index == target }) {
+            listState.animateScrollToItem(index = (target - 2).coerceAtLeast(0))
+        }
+        val afterInfo = listState.layoutInfo
+        val item = afterInfo.visibleItemsInfo.firstOrNull { it.index == target }
+        if (item != null) {
+            val viewportCenter = (afterInfo.viewportStartOffset + afterInfo.viewportEndOffset) / 2
+            val itemCenter = item.offset + item.size / 2
+            val delta = (itemCenter - viewportCenter).toFloat()
+            if (abs(delta) > 4f) {
+                listState.animateScrollBy(delta)
             }
         }
     }

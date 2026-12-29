@@ -1,6 +1,7 @@
 package com.lumen.tv.ui.screens
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,8 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,10 +78,9 @@ fun SettingsScreen(
     val activeNavFocusRequester = remember { FocusRequester() }
     val firstRowFocusRequester = remember { FocusRequester() }
 
-    // App Update state
-    var updating by remember { mutableStateOf(false) }
-    var updateProgress by remember { mutableIntStateOf(0) }
-    var updateStatus by remember { mutableStateOf("Update") }
+    // App Update state (observed from application-scoped AppUpdater so
+    // navigating away from Settings never cancels an in-flight download)
+    val updateState by AppUpdater.state.collectAsState()
 
     // Clear Watch Progress state (two-step inline confirmation)
     var progressCleared by remember { mutableStateOf(!WatchProgressStore.hasAny(context)) }
@@ -100,30 +100,7 @@ fun SettingsScreen(
     }
 
     val handleUpdate = {
-        if (!updating) {
-            updating = true
-            updateProgress = 0
-            updateStatus = "Updating…"
-            scope.launch {
-                try {
-                    AppUpdater.downloadAndInstall(context) { pct ->
-                        if (pct != null) {
-                            updateProgress = pct
-                            updateStatus = "$pct%"
-                        }
-                    }
-                    updateProgress = 0
-                    updateStatus = "Update"
-                } catch (_: Exception) {
-                    updateProgress = 0
-                    updateStatus = "Failed"
-                    delay(2000)
-                    updateStatus = "Update"
-                } finally {
-                    updating = false
-                }
-            }
-        }
+        AppUpdater.startUpdate(context)
     }
 
     val handleClearProgress = {
@@ -196,8 +173,12 @@ fun SettingsScreen(
             SettingsRow(
                 title = "App Update",
                 description = "Download and install the latest Lumen build",
-                status = updateStatus,
-                progress = if (updating) (updateProgress / 100f).coerceAtLeast(0.04f) else null,
+                status = updateState.status,
+                progress = if (updateState.updating) {
+                    (updateState.progress / 100f).coerceAtLeast(0.04f)
+                } else {
+                    null
+                },
                 onClick = handleUpdate,
                 modifier = Modifier
                     .focusRequester(firstRowFocusRequester)
@@ -338,13 +319,20 @@ private fun SettingsRow(
 @OptIn(ExperimentalCoilApi::class)
 private suspend fun clearAppCache(context: Context) {
     context.imageLoader.memoryCache?.clear()
+    AppUpdater.cleanupStaleApk(context)
     withContext(Dispatchers.IO) {
         runCatching { context.imageLoader.diskCache?.clear() }
+            .onFailure { Log.e("SettingsScreen", "Failed to clear Coil disk cache", it) }
         runCatching {
+            // Preserve Coil's live `image_cache` directory & journal (already
+            // emptied via diskCache.clear() above) so subsequent writes don't
+            // fail against a deleted DiskLruCache directory.
             context.cacheDir.listFiles()?.forEach { child ->
-                child.deleteRecursively()
+                if (child.name != "image_cache") {
+                    child.deleteRecursively()
+                }
             }
-        }
+        }.onFailure { Log.e("SettingsScreen", "Failed to clear temp cache files", it) }
     }
 }
 

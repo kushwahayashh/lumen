@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fetchHomeRails, IMG, type Media, type Rail as RailData } from '../api/tmdb'
 import { Hero } from '../components/Hero'
 import { Rail } from '../components/Rail'
 import { TopNav } from '../components/TopNav'
+import { useFocusable } from '../focus/FocusEngine'
 
 const HERO_ROTATE_MS = 10000
 const SKELETON_POSTERS = Array.from({ length: 8 })
@@ -23,9 +24,11 @@ export function Home({
   const [featured, setFeatured] = useState<Media[]>([])
   const [heroIndex, setHeroIndex] = useState(0)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
     let alive = true
+    setStatus('loading')
     fetchHomeRails()
       .then((data) => {
         if (!alive) return
@@ -34,6 +37,7 @@ export function Home({
         setFeatured(
           (data[0]?.items ?? []).filter((m) => m.backdropPath).slice(0, 10),
         )
+        setHeroIndex(0)
         setStatus('ready')
       })
       .catch((err) => {
@@ -43,7 +47,7 @@ export function Home({
     return () => {
       alive = false
     }
-  }, [])
+  }, [retryKey])
 
   // Hero cycles on its own only while Home is visible (pauses behind Library/Details/Player).
   useEffect(() => {
@@ -119,7 +123,18 @@ export function Home({
     )
   }
   if (status === 'error') {
-    return <div className="screen-msg">Failed to load. Check the network / API key.</div>
+    return (
+      <div className="home">
+        <TopNav
+          current="home"
+          solid
+          onGoHome={() => {}}
+          onOpenLibrary={onOpenLibrary}
+          onOpenSettings={onOpenSettings}
+        />
+        <HomeErrorState onRetry={() => setRetryKey((k) => k + 1)} />
+      </div>
+    )
   }
 
   return (
@@ -142,6 +157,33 @@ export function Home({
           />
         ))}
       </div>
+    </div>
+  )
+}
+
+function HomeErrorState({ onRetry }: { onRetry: () => void }) {
+  const { ref, focused, focusSelf } = useFocusable<HTMLButtonElement>({
+    onSelect: onRetry,
+    scrollMode: 'top',
+  })
+  const focusSelfRef = useRef(focusSelf)
+  focusSelfRef.current = focusSelf
+
+  useEffect(() => {
+    focusSelfRef.current()
+  }, [])
+
+  return (
+    <div className="screen-msg screen-msg--error">
+      <span>Failed to load. Check network connection.</span>
+      <button
+        ref={ref}
+        type="button"
+        className={`topnav__pill retry-pill${focused ? ' topnav__pill--focused' : ''}`}
+        onClick={onRetry}
+      >
+        Retry
+      </button>
     </div>
   )
 }

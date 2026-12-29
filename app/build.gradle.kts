@@ -36,8 +36,11 @@ android {
         applicationId = "com.lumen.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        val computedVersionCode = env("VERSION_CODE").toIntOrNull()
+            ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+            ?: 1
+        versionCode = computedVersionCode
+        versionName = env("VERSION_NAME").ifBlank { "0.1.$computedVersionCode" }
 
         buildConfigField("String", "TMDB_API_KEY", buildConfigString(env("TMDB_API_KEY")))
         buildConfigField("String", "TMDB_PROXY_URL", buildConfigString(env("TMDB_PROXY_URL")))

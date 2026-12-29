@@ -1,6 +1,7 @@
 package com.lumen.tv
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +25,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lumen.tv.api.LibraryApi
 import com.lumen.tv.api.LibraryItem
 import com.lumen.tv.api.Media
@@ -72,11 +77,26 @@ private fun LumenApp() {
     // D-pad moves causes zero recompositions while still restoring focus on Back.
     var homeRails by remember { mutableStateOf<List<RailData>>(emptyList()) }
     var homeFeatured by remember { mutableStateOf<List<Media>>(emptyList()) }
+    var homeHeroIndex by remember { mutableIntStateOf(0) }
     var homeStatus by remember { mutableStateOf("loading") }
+    var isAppForeground by remember { mutableStateOf(true) }
     val homeScrollState = rememberScrollState()
     val homeRailScrollStates = remember { mutableMapOf<String, ScrollState>() }
     val lastHomeFocusKey = remember { arrayOf<String?>(null) }
     val lastLibraryFocusPath = remember { arrayOf<String?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> isAppForeground = true
+                Lifecycle.Event.ON_STOP -> isAppForeground = false
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(homeRetryKey) {
         homeStatus = "loading"
@@ -87,8 +107,10 @@ private fun LumenApp() {
                 ?.filter { !it.backdropPath.isNullOrBlank() }
                 ?.take(10)
                 ?: emptyList()
+            homeHeroIndex = 0
             homeStatus = "ready"
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Failed to load TMDB home rails", e)
             homeStatus = "error"
         }
     }
@@ -182,9 +204,11 @@ private fun LumenApp() {
                 }
                 ScreenRoute.Home -> {
                     HomeScreen(
-                        visible = true,
+                        visible = isAppForeground,
                         rails = homeRails,
                         featured = homeFeatured,
+                        heroIndex = homeHeroIndex,
+                        onHeroIndexChanged = { homeHeroIndex = it },
                         status = homeStatus,
                         scrollState = homeScrollState,
                         railScrollStates = homeRailScrollStates,

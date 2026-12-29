@@ -1,4 +1,4 @@
-import { useState, type ImgHTMLAttributes } from 'react'
+import { useEffect, useState, type ImgHTMLAttributes } from 'react'
 
 /**
  * Image that stays invisible until fully loaded, then fades in smoothly.
@@ -10,6 +10,11 @@ export function FadeImage({
 }: ImgHTMLAttributes<HTMLImageElement>) {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    setLoaded(false)
+    setFailed(false)
+  }, [props.src])
 
   if (failed) return null
 
